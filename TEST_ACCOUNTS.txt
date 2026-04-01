@@ -1,0 +1,100 @@
+==========================================
+EMPLOYEE TRAINING APP - TEST ACCOUNTS
+==========================================
+
+All accounts use the same password: password123
+
+These accounts are created by admins (not self-registered).
+Employees can only login - no signup functionality.
+
+==========================================
+TEST ACCOUNTS:
+==========================================
+
+1. Email: @company.com
+   Password: password123
+   Name: John Doe
+   Department: Sales
+   Position: Sales Representative
+   Progress: 3/10 modules completed
+   Today's Module: Customer Service Excellence (Video - Not Started)
+
+2. Email: sample@gmail.com
+   Password: password123
+   Name: sample
+   Department: HR
+   Position: HR Manager
+   Progress: 7/10 modules completed
+   Today's Module: Leadership & Team Management (PDF - In Progress)
+
+3. Email: michael.johnson@company.com
+   Password: password123
+   Name: Michael Johnson
+   Department: IT
+   Position: Software Developer
+   Progress: 10/10 modules completed
+   Today's Module: Advanced Technical Skills (Text - Completed)
+
+4. Email: emily.brown@company.com
+   Password: password123
+   Name: Emily Brown
+   Department: Marketing
+   Position: Marketing Specialist
+   Progress: 1/10 modules completed
+   Today's Module: Digital Marketing Fundamentals (Video - Not Started)
+
+5. Email: david.wilson@company.com
+   Password: password123
+   Name: David Wilson
+   Department: Operations
+   Position: Operations Manager
+   Progress: 5/10 modules completed
+   Today's Module: Process Optimization (Audio - In Progress)
+
+6. Email: lisa.anderson@company.com
+   Password: password123
+   Name: Lisa Anderson
+   Department: Finance
+   Position: Financial Analyst
+   Progress: 8/10 modules completed
+   Today's Module: Financial Reporting & Analysis (PDF - In Progress)
+
+==========================================
+QUICK REFERENCE:
+==========================================
+
+All passwords: password123
+
+Test with different profiles to see:
+- Different user names in welcome message
+- Different departments and positions
+- Different progress percentages
+- Different module statuses (Not Started, In Progress, Completed)
+- Different content types (Video, PDF, Audio, Text)
+- Different recent activity scores
+
+==========================================
+DASHBOARD FEATURES:
+==========================================
+
+✓ Welcome greeting with user name and emoji
+✓ Today's training module with content type badge
+✓ Module status (Not Started/In Progress/Completed)
+✓ Action buttons (Start/Continue/View Module)
+✓ Training progress summary with progress bar
+✓ Recent activity with scores
+✓ Quick Actions (View All Modules, View My Progress)
+✓ Bottom Navigation (Dashboard, Training, Progress)
+✓ Loading states
+✓ Error handling
+
+==========================================
+NOTE:
+==========================================
+
+To switch back to real API calls, change the 
+useDummyDatabase flag to false in:
+lib/services/auth_service.dart
+
+And useDummyData flag to false in:
+lib/services/dashboard_service.dart
