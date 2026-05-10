@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import '../models/training_module.dart';
 import '../services/subject_service.dart';
-import '../services/training_progress_notifier.dart'; // Includes ModuleStatus
+import '../services/training_progress_notifier.dart';
+import '../utils/app_design.dart';
 import 'training_module_screen.dart';
 
 /// Training Modules Screen
@@ -25,33 +26,7 @@ class TrainingModulesScreen extends StatefulWidget {
 class _TrainingModulesScreenState extends State<TrainingModulesScreen> {
   /// Gets all available modules with fresh completion status
   List<TrainingModule> get _allModules {
-    try {
-      // Get modules from SubjectService cache
-      final modulesData = SubjectService().getModulesAsMap();
-      final List<TrainingModule> modules = [];
-
-      for (final moduleData in modulesData) {
-        final moduleId = moduleData['id'] as String;
-        try {
-          // Get fresh completion status from progressNotifier
-          final isCompleted =
-              widget.progressNotifier.isModuleCompleted(moduleId);
-          modules.add(
-            TrainingModule.fromJson({
-              ...moduleData,
-              'isCompleted': isCompleted,
-            }),
-          );
-        } catch (e) {
-          print('Failed to load module $moduleId: $e');
-        }
-      }
-
-      return modules;
-    } catch (e) {
-      print('Failed to load modules: $e');
-      return [];
-    }
+    return SubjectService().modules;
   }
 
   /// Handles module card tap
@@ -72,26 +47,26 @@ class _TrainingModulesScreenState extends State<TrainingModulesScreen> {
 
   /// Gets pending modules (not yet completed)
   List<TrainingModule> get _pendingModules {
-    return _allModules.where((module) => !module.isCompleted).toList();
+    return _allModules.where((module) => module.overallProgress < 100).toList();
   }
 
   /// Gets completed modules
   List<TrainingModule> get _completedModules {
-    return _allModules.where((module) => module.isCompleted).toList();
+    return _allModules.where((module) => module.overallProgress >= 100).toList();
   }
 
   /// Gets the icon for content type
   IconData _getContentTypeIcon(String contentType) {
     switch (contentType.toLowerCase()) {
       case 'video':
-        return Icons.video_library;
+        return Icons.play_circle_outline_rounded;
       case 'audio':
-        return Icons.headphones;
+        return Icons.headphones_rounded;
       case 'pdf':
-        return Icons.picture_as_pdf;
+        return Icons.picture_as_pdf_rounded;
       case 'text':
       default:
-        return Icons.article;
+        return Icons.article_rounded;
     }
   }
 
@@ -99,14 +74,14 @@ class _TrainingModulesScreenState extends State<TrainingModulesScreen> {
   Color _getContentTypeColor(String contentType) {
     switch (contentType.toLowerCase()) {
       case 'video':
-        return Colors.red;
+        return const Color(0xFFCC4444);
       case 'audio':
-        return Colors.purple;
+        return const Color(0xFF7B4FB0);
       case 'pdf':
-        return Colors.orange;
+        return const Color(0xFFD4870E);
       case 'text':
       default:
-        return Colors.blue;
+        return AppDesign.primaryLight;
     }
   }
 
@@ -132,12 +107,14 @@ class _TrainingModulesScreenState extends State<TrainingModulesScreen> {
 
     return RefreshIndicator(
       onRefresh: () async {
-        // Just trigger a rebuild by calling setState
-        setState(() {});
+        await SubjectService().loadSubjects();
+        widget.progressNotifier.refresh();
+        if (mounted) setState(() {});
       },
+      color: AppDesign.accent,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -145,31 +122,33 @@ class _TrainingModulesScreenState extends State<TrainingModulesScreen> {
             _buildSectionHeader(
               title: 'Pending Training Modules',
               count: pendingModules.length,
-              icon: Icons.pending_actions,
+              icon: Icons.pending_actions_rounded,
+              color: AppDesign.accent,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             if (pendingModules.isEmpty)
               _buildEmptyState('No pending modules. Great job! 🎉')
             else
               ...pendingModules.map((module) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.only(bottom: 14),
                     child: _buildModuleCard(module, isCompleted: false),
                   )),
 
-            const SizedBox(height: 32),
+            const SizedBox(height: 28),
 
             // Completed Training Modules Section
             _buildSectionHeader(
               title: 'Completed Training Modules',
               count: completedModules.length,
-              icon: Icons.check_circle,
+              icon: Icons.check_circle_rounded,
+              color: AppDesign.success,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             if (completedModules.isEmpty)
               _buildEmptyState('No completed modules yet. Start your training!')
             else
               ...completedModules.map((module) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.only(bottom: 14),
                     child: _buildModuleCard(module, isCompleted: true),
                   )),
           ],
@@ -183,29 +162,33 @@ class _TrainingModulesScreenState extends State<TrainingModulesScreen> {
     required String title,
     required int count,
     required IconData icon,
+    Color? color,
   }) {
+    final headerColor = color ?? AppDesign.primary;
+
     return Row(
       children: [
-        Icon(icon, color: Theme.of(context).primaryColor, size: 24),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+        Container(
+          padding: const EdgeInsets.all(6),
+          decoration: AppDesign.iconContainer(headerColor),
+          child: Icon(icon, color: headerColor, size: 18),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            title,
+            style: AppDesign.sectionTitle,
+          ),
         ),
         const SizedBox(width: 8),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: Theme.of(context).primaryColor.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(12),
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: AppDesign.statusBadge(headerColor),
           child: Text(
             count.toString(),
             style: TextStyle(
-              color: Theme.of(context).primaryColor,
-              fontWeight: FontWeight.bold,
+              color: headerColor,
+              fontWeight: FontWeight.w700,
               fontSize: 12,
             ),
           ),
@@ -217,18 +200,20 @@ class _TrainingModulesScreenState extends State<TrainingModulesScreen> {
   /// Builds empty state message
   Widget _buildEmptyState(String message) {
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 24),
       decoration: BoxDecoration(
-        color: Colors.grey[100],
-        borderRadius: BorderRadius.circular(12),
+        color: AppDesign.surfaceAlt,
+        borderRadius: BorderRadius.circular(AppDesign.radiusLg),
+        border: Border.all(color: AppDesign.border.withOpacity(0.3), width: 0.5),
       ),
       child: Center(
         child: Text(
           message,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Colors.grey[600],
-                fontStyle: FontStyle.italic,
-              ),
+          style: const TextStyle(
+            color: AppDesign.textTertiary,
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+          ),
           textAlign: TextAlign.center,
         ),
       ),
@@ -237,332 +222,329 @@ class _TrainingModulesScreenState extends State<TrainingModulesScreen> {
 
   /// Builds a module card with title, description, badges, and action button
   Widget _buildModuleCard(TrainingModule module, {required bool isCompleted}) {
-    // Get module status from notifier
-    final moduleStatus = widget.progressNotifier.getModuleStatus(module.id);
-
     // Determine status text and colors
     String statusText;
     Color statusColor;
-    Color statusBgColor;
 
-    switch (moduleStatus) {
-      case ModuleStatus.completed:
-        statusText = 'Completed';
-        statusColor = const Color(0xFF4CAF50);
-        statusBgColor = const Color(0xFF4CAF50).withOpacity(0.1);
-        break;
-      case ModuleStatus.assessmentPending:
-        statusText = 'Assessment Pending';
-        statusColor = const Color(0xFF26A69A);
-        statusBgColor = const Color(0xFF26A69A).withOpacity(0.1);
-        break;
-      case ModuleStatus.pending:
-        // Check if training is in progress
-        final trainingProg =
-            widget.progressNotifier.getProgressPercentage(module.id);
-        if (trainingProg > 0) {
-          statusText = 'In Progress';
-          statusColor = const Color(0xFF3F51B5);
-          statusBgColor = const Color(0xFF3F51B5).withOpacity(0.1);
-        } else {
-          statusText = 'Not Started';
-          statusColor = Colors.grey;
-          statusBgColor = Colors.grey.withOpacity(0.1);
-        }
-        break;
+    if (module.overallProgress >= 100) {
+      statusText = 'Completed';
+      statusColor = AppDesign.success;
+    } else if (module.assessmentPassed && module.overallProgress < 100) {
+      // assessment passed but content not done (or mixed state)
+      statusText = 'Assessment Pending';
+      statusColor = AppDesign.accent;
+    } else {
+      if (module.overallProgress > 0) {
+        statusText = 'In Progress';
+        statusColor = AppDesign.primaryLight;
+      } else {
+        statusText = 'Not Started';
+        statusColor = AppDesign.textTertiary;
+      }
     }
 
-    // Get raw content progress (0–100%) for the training-only bar
-    final contentProgress =
-        widget.progressNotifier.getProgressPercentage(module.id); // 0–100%
-
     // Fully completed modules get a subtle green left border
-    final isFullyCompleted = moduleStatus == ModuleStatus.completed;
+    final isFullyCompleted = module.overallProgress >= 100;
 
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: isFullyCompleted
-            ? const BorderSide(color: Color(0xFF4CAF50), width: 1.5)
-            : BorderSide.none,
+    return Container(
+      decoration: BoxDecoration(
+        color: AppDesign.cardBg,
+        borderRadius: BorderRadius.circular(AppDesign.radiusLg),
+        border: Border.all(
+          color: isFullyCompleted
+              ? AppDesign.success.withOpacity(0.3)
+              : AppDesign.border.withOpacity(0.5),
+          width: isFullyCompleted ? 1.0 : 0.5,
+        ),
+        boxShadow: AppDesign.cardShadow,
       ),
-      child: InkWell(
-        onTap: () {
-          final isLocked = TrainingProgressNotifier().isModuleLocked(module.id);
-          if (isLocked) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                    'This module is not available yet. Complete the previous module first.'),
-                backgroundColor: Colors.orange,
-              ),
-            );
-            return;
-          }
-          _handleModuleTap(module);
-        },
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Day badge
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      'Day ${module.dayNumber}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF3F51B5),
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  // Status Badge
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusBgColor,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: statusColor,
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (moduleStatus == ModuleStatus.completed) ...[
-                          Icon(
-                            Icons.check_circle,
-                            size: 13,
-                            color: statusColor,
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        Text(
-                          statusText,
-                          style: TextStyle(
-                            color: statusColor.withOpacity(0.8),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-
-              // Show lock overlay if module is locked
-              if (TrainingProgressNotifier().isModuleLocked(module.id))
-                Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.grey.withOpacity(0.3)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.lock_outline,
-                          size: 14, color: Colors.grey[600]),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Locked — complete previous module to unlock',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                      ),
-                    ],
-                  ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppDesign.radiusLg),
+        child: InkWell(
+          onTap: () {
+              // Lock check: use backend overallProgress of previous module.
+            final modules = _allModules;
+            final index = modules.indexWhere((m) => m.id == module.id);
+            final prev = index > 0 ? modules[index - 1] : null;
+            final isLocked = module.mode == 'sequential' && index > 0 && (prev?.overallProgress ?? 0) < 100;
+            
+            if (isLocked) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                      'This module is not available yet. Complete the previous module first.'),
+                  backgroundColor: Color(0xFFD4870E),
                 ),
-
-              // Title Row
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      module.title,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-
-              // Description
-              Text(
-                module.description,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Colors.grey[600],
-                    ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 12),
-
-              // Content Type Badge and Action Button Row
-              Row(
-                children: [
-                  // Content Type Badge
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _getContentTypeColor(module.contentType)
-                          .withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _getContentTypeIcon(module.contentType),
-                          size: 16,
-                          color: _getContentTypeColor(module.contentType),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          module.contentType.toUpperCase(),
-                          style: TextStyle(
-                            color: _getContentTypeColor(module.contentType),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Spacer(),
-
-                  // Action Button
-                  if (moduleStatus == ModuleStatus.completed)
-                    // Completed: show a muted outlined review button
-                    OutlinedButton.icon(
-                      onPressed: () => _handleModuleTap(module),
-                      icon: const Icon(
-                        Icons.replay,
-                        size: 16,
-                        color: Color(0xFF4CAF50),
-                      ),
-                      label: const Text(
-                        'Review',
-                        style: TextStyle(
-                          color: Color(0xFF4CAF50),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                        side: const BorderSide(
-                          color: Color(0xFF4CAF50),
-                          width: 1.5,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                    )
-                  else
-                    ElevatedButton(
-                      onPressed: () => _handleModuleTap(module),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 10,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: Text(
-                        moduleStatus == ModuleStatus.assessmentPending
-                            ? 'Take Assessment'
-                            : contentProgress > 0
-                                ? 'Continue'
-                                : 'Start Training',
-                      ),
-                    ),
-                ],
-              ),
-
-              // Training-only Progress Bar + Status Label
-              const SizedBox(height: 16),
-              Builder(builder: (context) {
-                // Determine bar color and status label
-                final Color barColor;
-                final String progressLabel;
-                final Color labelColor;
-
-                if (moduleStatus == ModuleStatus.completed) {
-                  barColor = const Color(0xFF4CAF50);
-                  progressLabel = '✓  Completed';
-                  labelColor = const Color(0xFF4CAF50);
-                } else if (moduleStatus == ModuleStatus.assessmentPending) {
-                  barColor = const Color(0xFF26A69A);
-                  progressLabel = 'Training Completed · Assessment Pending';
-                  labelColor = const Color(0xFF26A69A);
-                } else {
-                  barColor = const Color(0xFF3F51B5);
-                  progressLabel = contentProgress > 0
-                      ? 'In Progress · ${contentProgress.round()}%'
-                      : 'Not Started';
-                  labelColor = contentProgress > 0
-                      ? const Color(0xFF3F51B5)
-                      : Colors.grey;
-                }
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              );
+              return;
+            }
+            _handleModuleTap(module);
+          },
+          borderRadius: BorderRadius.circular(AppDesign.radiusLg),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Day badge + Status badge row
+                Row(
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: contentProgress / 100.0,
-                        backgroundColor: Colors.grey[200],
-                        valueColor: AlwaysStoppedAnimation<Color>(barColor),
-                        minHeight: 8,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: AppDesign.statusBadge(AppDesign.accent),
+                      child: Text(
+                        'Module ${module.module} • Day ${module.scheduledDay}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: AppDesign.textPrimary,
+                          letterSpacing: 0.1,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      progressLabel,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: labelColor,
+                    const Spacer(),
+                    // Status Badge
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: AppDesign.statusBadge(statusColor),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (module.overallProgress >= 100) ...[
+                            Icon(
+                              Icons.check_circle_rounded,
+                              size: 12,
+                              color: statusColor,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            statusText,
+                            style: AppDesign.badgeLabel.copyWith(
+                              color: statusColor,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
-                );
-              }),
-            ],
+                ),
+                const SizedBox(height: 12),
+
+                // Show lock overlay if module is locked (backend-driven)
+                Builder(builder: (context) {
+                  final modules = _allModules;
+                  final index = modules.indexWhere((m) => m.id == module.id);
+                  final prev = index > 0 ? modules[index - 1] : null;
+                  final isLocked = module.mode == 'sequential' && index > 0 && (prev?.overallProgress ?? 0) < 100;
+                  
+                  if (isLocked) {
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: AppDesign.surfaceAlt,
+                        borderRadius: BorderRadius.circular(AppDesign.radiusSm),
+                        border: Border.all(color: AppDesign.border.withOpacity(0.5)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.lock_outline_rounded,
+                              size: 14, color: AppDesign.textTertiary),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Locked — complete previous module to unlock',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppDesign.textTertiary,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+                  return const SizedBox.shrink();
+                }),
+
+                // Title Row
+                Text(
+                  module.title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppDesign.textPrimary,
+                    letterSpacing: -0.2,
+                    height: 1.3,
+                  ),
+                ),
+                const SizedBox(height: 8),
+
+                // Description
+                Text(
+                  module.description,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppDesign.textSecondary,
+                    height: 1.4,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 14),
+
+                // Content Type Badge and Action Button Row
+                Row(
+                  children: [
+                    // Content Type Badge
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: AppDesign.statusBadge(
+                        _getContentTypeColor(module.contentType),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _getContentTypeIcon(module.contentType),
+                            size: 14,
+                            color: _getContentTypeColor(module.contentType),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            module.contentType.toUpperCase(),
+                            style: AppDesign.badgeLabel.copyWith(
+                              color: _getContentTypeColor(module.contentType),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+
+                    // Action Button
+                    if (module.overallProgress >= 100)
+                      // Completed: show a muted outlined review button
+                      OutlinedButton.icon(
+                        onPressed: () => _handleModuleTap(module),
+                        icon: Icon(
+                          Icons.replay_rounded,
+                          size: 16,
+                          color: AppDesign.success,
+                        ),
+                        label: Text(
+                          'Review',
+                          style: TextStyle(
+                            color: AppDesign.success,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          side: BorderSide(
+                            color: AppDesign.success.withOpacity(0.3),
+                            width: 1.5,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(AppDesign.radiusSm),
+                          ),
+                        ),
+                      )
+                    else
+                      ElevatedButton(
+                        onPressed: () => _handleModuleTap(module),
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 10,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(AppDesign.radiusSm),
+                          ),
+                        ),
+                        child: Text(
+                          module.assessmentPassed && module.overallProgress < 100
+                              ? 'Take Assessment'
+                              : module.overallProgress > 0
+                                  ? 'Continue'
+                                  : 'Start Training',
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                  ],
+                ),
+
+                // Training-only Progress Bar + Status Label
+                const SizedBox(height: 16),
+                Builder(builder: (context) {
+                  // Determine bar color and status label
+                  final Color barColor;
+                  final String progressLabel;
+                  final Color labelColor;
+
+                  if (module.overallProgress >= 100) {
+                    barColor = AppDesign.success;
+                    progressLabel = '✓  Completed';
+                    labelColor = AppDesign.success;
+                  } else if (module.assessmentPassed && module.overallProgress < 100) {
+                    barColor = AppDesign.accent;
+                    progressLabel = 'Assessment Done · ${module.overallProgress}%';
+                    labelColor = AppDesign.textPrimary;
+                  } else {
+                    barColor = AppDesign.accent;
+                    progressLabel = module.overallProgress > 0
+                        ? 'In Progress · ${module.overallProgress}%'
+                        : 'Not Started';
+                    labelColor = module.overallProgress > 0
+                        ? AppDesign.accent
+                        : AppDesign.textTertiary;
+                  }
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(AppDesign.radiusXs),
+                        child: LinearProgressIndicator(
+                          // Single source of truth: backend overall_progress (0–100)
+                          value: module.overallProgress / 100.0,
+                          backgroundColor: AppDesign.surfaceAlt,
+                          valueColor: AlwaysStoppedAnimation<Color>(barColor),
+                          minHeight: 6,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        progressLabel,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: labelColor,
+                        ),
+                      ),
+                    ],
+                  );
+                }),
+              ],
+            ),
           ),
         ),
       ),

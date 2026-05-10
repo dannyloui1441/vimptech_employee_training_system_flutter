@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import '../models/training_module.dart';
 import '../services/subject_service.dart';
 import '../services/training_progress_notifier.dart';
-import '../widgets/segmented_progress_bar.dart';
+import '../utils/app_design.dart';
 
 /// Progress Screen
 ///
 /// Displays detailed training progress and statistics.
+/// ALL progress data comes from backend via SubjectService.
 class ProgressScreen extends StatefulWidget {
   final String? employeeId;
   final TrainingProgressNotifier progressNotifier;
@@ -21,36 +23,32 @@ class ProgressScreen extends StatefulWidget {
 }
 
 class _ProgressScreenState extends State<ProgressScreen> {
-  /// Loads modules and calculates progress statistics
+  /// Loads modules and calculates progress statistics — BACKEND ONLY
   Map<String, dynamic> _calculateProgress() {
-    // Get all modules
-    final modules = SubjectService().getModulesAsMap();
+    final modules = SubjectService().modules;
     final totalModules = modules.length;
 
-    // Calculate completed and total progress using NEW methods
-    int fullyCompletedModules = 0;
-    double cumulativeTotalProgress = 0;
+    // Use backend overallProgress directly
+    int completedModules = 0;
+    double totalProgressSum = 0;
 
     for (var module in modules) {
-      final moduleId = module['id'] as String;
-      final totalProgress =
-          widget.progressNotifier.getTotalProgress(moduleId); // 0-100%
-
-      cumulativeTotalProgress += totalProgress;
-
-      if (totalProgress >= 100.0) {
-        fullyCompletedModules++;
+      final overallProgress = module.overallProgress;
+      totalProgressSum += overallProgress;
+      if (overallProgress >= 100) {
+        completedModules++;
       }
     }
 
-    final pendingModules = totalModules - fullyCompletedModules;
-    final overallPercentage =
-        totalModules > 0 ? cumulativeTotalProgress / totalModules : 0;
+    final pendingModules = totalModules - completedModules;
+    final overallPercentage = totalModules > 0
+        ? totalProgressSum / (totalModules * 100) * 100
+        : 0.0;
 
     return {
       'modules': modules,
       'totalModules': totalModules,
-      'completedModules': fullyCompletedModules,
+      'completedModules': completedModules,
       'pendingModules': pendingModules,
       'overallPercentage': overallPercentage,
     };
@@ -60,14 +58,14 @@ class _ProgressScreenState extends State<ProgressScreen> {
   IconData _getContentTypeIcon(String contentType) {
     switch (contentType.toLowerCase()) {
       case 'video':
-        return Icons.play_circle_outline;
+        return Icons.play_circle_outline_rounded;
       case 'pdf':
-        return Icons.picture_as_pdf;
+        return Icons.picture_as_pdf_rounded;
       case 'audio':
-        return Icons.headphones;
+        return Icons.headphones_rounded;
       case 'text':
       default:
-        return Icons.article;
+        return Icons.article_rounded;
     }
   }
 
@@ -82,7 +80,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
         builder: (context, _) {
           // Calculate fresh stats on every notifier change
           final stats = _calculateProgress();
-          final modules = stats['modules'] as List<Map<String, dynamic>>;
+          final modules = stats['modules'] as List<TrainingModule>;
           final totalModules = stats['totalModules'] as int;
           final completedModules = stats['completedModules'] as int;
           final pendingModules = stats['pendingModules'] as int;
@@ -90,11 +88,13 @@ class _ProgressScreenState extends State<ProgressScreen> {
 
           return RefreshIndicator(
             onRefresh: () async {
+              await SubjectService().loadSubjects();
               TrainingProgressNotifier().refresh();
             },
+            color: AppDesign.primary,
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16.0),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -105,17 +105,28 @@ class _ProgressScreenState extends State<ProgressScreen> {
                     pendingModules,
                     overallPercentage,
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 28),
 
                   // Modules Header
-                  const Text(
-                    'Training Modules',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: AppDesign.iconContainer(AppDesign.accent),
+                        child: const Icon(
+                          Icons.school_rounded,
+                          color: AppDesign.accent,
+                          size: 18,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Text(
+                        'Training Modules',
+                        style: AppDesign.sectionTitle,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
 
                   // Module List
                   ...modules.map((module) => _buildModuleCard(module)).toList(),
@@ -135,24 +146,26 @@ class _ProgressScreenState extends State<ProgressScreen> {
     int pendingModules,
     double overallPercentage,
   ) {
-    return Card(
-      elevation: 3,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-      ),
+    final isComplete = overallPercentage >= 100;
+    final progressColor = AppDesign.accent;
+
+    return Container(
+      decoration: AppDesign.cardDecorationElevated,
       child: Padding(
-        padding: const EdgeInsets.all(20.0),
+        padding: const EdgeInsets.all(24),
         child: Column(
           children: [
             // Title
-            const Text(
+            Text(
               'Overall Training Progress',
               style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: AppDesign.textPrimary,
+                letterSpacing: -0.3,
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
 
             // Circular Progress
             SizedBox(
@@ -166,11 +179,10 @@ class _ProgressScreenState extends State<ProgressScreen> {
                     height: 140,
                     child: CircularProgressIndicator(
                       value: overallPercentage / 100,
-                      strokeWidth: 12,
-                      backgroundColor: Colors.grey[200],
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        overallPercentage >= 100 ? Colors.green : Colors.blue,
-                      ),
+                      strokeWidth: 10,
+                      backgroundColor: AppDesign.surfaceAlt,
+                      valueColor: AlwaysStoppedAnimation<Color>(progressColor),
+                      strokeCap: StrokeCap.round,
                     ),
                   ),
                   Column(
@@ -180,24 +192,21 @@ class _ProgressScreenState extends State<ProgressScreen> {
                         '${overallPercentage.toStringAsFixed(0)}%',
                         style: TextStyle(
                           fontSize: 32,
-                          fontWeight: FontWeight.bold,
-                          color: overallPercentage >= 100
-                              ? const Color(0xFF4CAF50)
-                              : null,
+                          fontWeight: FontWeight.w800,
+                          color: isComplete
+                              ? AppDesign.success
+                              : AppDesign.textPrimary,
+                          letterSpacing: -1,
                         ),
                       ),
                       Text(
-                        overallPercentage >= 100
+                        isComplete
                             ? 'Fully\nCompleted'
                             : 'Complete',
-                        style: TextStyle(
-                          fontSize: overallPercentage >= 100 ? 11 : 14,
-                          color: overallPercentage >= 100
-                              ? const Color(0xFF4CAF50)
-                              : Colors.grey,
-                          fontWeight: overallPercentage >= 100
-                              ? FontWeight.w700
-                              : FontWeight.normal,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppDesign.textPrimary,
+                          fontWeight: FontWeight.w800,
                           height: 1.2,
                         ),
                         textAlign: TextAlign.center,
@@ -207,7 +216,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
 
             // Statistics Row
             Row(
@@ -216,51 +225,55 @@ class _ProgressScreenState extends State<ProgressScreen> {
                 _buildStatItem(
                   'Total',
                   totalModules.toString(),
-                  Colors.blue,
+                  AppDesign.primaryLight,
+                ),
+                Container(
+                  width: 1,
+                  height: 36,
+                  color: AppDesign.divider,
                 ),
                 _buildStatItem(
                   'Completed',
                   completedModules.toString(),
-                  Colors.green,
+                  AppDesign.success,
+                ),
+                Container(
+                  width: 1,
+                  height: 36,
+                  color: AppDesign.divider,
                 ),
                 _buildStatItem(
                   'Pending',
                   pendingModules.toString(),
-                  Colors.orange,
+                  AppDesign.warning,
                 ),
               ],
             ),
 
             // Fully Completed Banner
-            if (overallPercentage >= 100) ...[
-              const SizedBox(height: 20),
+            if (isComplete) ...[
+              const SizedBox(height: 22),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 12,
                 ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF4CAF50).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: const Color(0xFF4CAF50).withOpacity(0.4),
-                  ),
-                ),
-                child: const Row(
+                decoration: AppDesign.tintedContainer(AppDesign.success),
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      Icons.verified,
-                      color: Color(0xFF4CAF50),
-                      size: 20,
+                    const Icon(
+                      Icons.verified_rounded,
+                      color: AppDesign.success,
+                      size: 18,
                     ),
-                    SizedBox(width: 8),
-                    Text(
+                    const SizedBox(width: 8),
+                    const Text(
                       'Fully Completed — All modules done!',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF4CAF50),
+                        color: AppDesign.success,
                       ),
                     ),
                   ],
@@ -281,8 +294,9 @@ class _ProgressScreenState extends State<ProgressScreen> {
           value,
           style: TextStyle(
             fontSize: 24,
-            fontWeight: FontWeight.bold,
+            fontWeight: FontWeight.w800,
             color: color,
+            letterSpacing: -0.5,
           ),
         ),
         const SizedBox(height: 4),
@@ -290,71 +304,76 @@ class _ProgressScreenState extends State<ProgressScreen> {
           label,
           style: const TextStyle(
             fontSize: 12,
-            color: Colors.grey,
+            color: AppDesign.textTertiary,
+            fontWeight: FontWeight.w500,
           ),
         ),
       ],
     );
   }
 
-  /// Builds a module card with progress
-  Widget _buildModuleCard(Map<String, dynamic> module) {
-    final moduleId = module['id'] as String;
-    final title = module['title'] as String;
-    final contentType = module['contentType'] as String;
-    final dayNumber = module['dayNumber'] ?? 1;
+  /// Builds a module card with progress — BACKEND ONLY
+  Widget _buildModuleCard(TrainingModule module) {
+    final title = module.title;
+    final contentType = module.contentType;
+    final moduleNum = module.module;
+    final scheduledDay = module.scheduledDay;
 
-    // Get progress values
-    final trainingProgress =
-        widget.progressNotifier.getTrainingProgress(moduleId); // 0-50%
-    final assessmentProgress =
-        widget.progressNotifier.getAssessmentProgress(moduleId); // 0 or 50%
-    final totalProgress =
-        widget.progressNotifier.getTotalProgress(moduleId); // 0-100%
-    final assessmentStatus =
-        widget.progressNotifier.getAssessmentStatus(moduleId);
+    // Get backend progress values directly
+    final overallProgress = module.overallProgress;
+    final contentProgress = module.contentProgressPercent;
+    final assessmentPassed = module.assessmentPassed;
 
-    // Determine status
-    final isFullyComplete = totalProgress >= 100.0;
+    // Determine status from backend data
+    final isFullyComplete = overallProgress >= 100;
     String statusText;
     Color statusColor;
 
     if (isFullyComplete) {
       statusText = 'Completed';
-      statusColor = const Color(0xFF4CAF50);
-    } else if (trainingProgress >= 50.0) {
+      statusColor = AppDesign.success;
+    } else if (contentProgress >= 100 && !assessmentPassed) {
       statusText = 'Assessment Pending';
-      statusColor = const Color(0xFF26A69A);
-    } else if (trainingProgress > 0) {
+      statusColor = AppDesign.accent;
+    } else if (overallProgress > 0) {
       statusText = 'In Progress';
-      statusColor = const Color(0xFF3F51B5);
+      statusColor = AppDesign.primaryLight;
     } else {
       statusText = 'Not Started';
-      statusColor = Colors.grey;
+      statusColor = AppDesign.textTertiary;
     }
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        color: AppDesign.cardBg,
+        borderRadius: BorderRadius.circular(AppDesign.radiusLg),
+        border: Border.all(
+          color: isFullyComplete
+              ? AppDesign.success.withOpacity(0.25)
+              : AppDesign.border.withOpacity(0.5),
+          width: 0.5,
+        ),
+        boxShadow: AppDesign.cardShadow,
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Title Row
             Row(
               children: [
-                Icon(
-                  _getContentTypeIcon(contentType),
-                  color: isFullyComplete
-                      ? const Color(0xFF4CAF50)
-                      : const Color(0xFF3F51B5),
-                  size: 24,
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: AppDesign.iconContainer(AppDesign.accent),
+                  child: Icon(
+                    _getContentTypeIcon(contentType),
+                    color: AppDesign.accent,
+                    size: 20,
+                  ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -362,17 +381,16 @@ class _ProgressScreenState extends State<ProgressScreen> {
                       Text(
                         title,
                         style: const TextStyle(
-                          fontSize: 16,
+                          fontSize: 15,
                           fontWeight: FontWeight.w600,
+                          color: AppDesign.textPrimary,
+                          letterSpacing: -0.2,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
-                        'Day $dayNumber • ${contentType.toUpperCase()}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey[600],
-                        ),
+                        'Module $moduleNum • Day $scheduledDay • ${contentType.toUpperCase()}',
+                        style: AppDesign.caption,
                       ),
                     ],
                   ),
@@ -381,48 +399,60 @@ class _ProgressScreenState extends State<ProgressScreen> {
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  decoration: AppDesign.statusBadge(statusColor),
                   child: Text(
                     statusText,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                    style: AppDesign.badgeLabel.copyWith(
                       color: statusColor,
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
 
-            // SINGLE Segmented Progress Bar
-            SegmentedProgressBar(
-              trainingProgress: trainingProgress,
-              assessmentProgress: assessmentProgress,
-              height: 14.0,
-              primaryColor: isFullyComplete
-                  ? const Color(0xFF4CAF50)
-                  : const Color(0xFF3F51B5),
-              showLabels: true,
-              showDivider: true,
+            // Progress bar using overallProgress from backend
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppDesign.radiusXs),
+              child: LinearProgressIndicator(
+                value: overallProgress / 100.0,
+                backgroundColor: AppDesign.surfaceAlt,
+                valueColor: const AlwaysStoppedAnimation<Color>(
+                  AppDesign.accent,
+                ),
+                minHeight: 6,
+              ),
+            ),
+            const SizedBox(height: 10),
+
+            // Progress label
+            Text(
+              isFullyComplete
+                  ? '✓  Completed'
+                  : overallProgress > 0
+                      ? 'Overall Progress: $overallProgress%'
+                      : 'Not Started',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppDesign.textPrimary,
+              ),
             ),
 
             // Assessment status hint
-            if (assessmentStatus == AssessmentStatus.locked) ...[
-              const SizedBox(height: 8),
+            if (contentProgress < 100) ...[
+              const SizedBox(height: 10),
               Row(
                 children: [
-                  Icon(Icons.lock_outline, size: 14, color: Colors.grey[500]),
-                  const SizedBox(width: 4),
+                  Icon(Icons.lock_outline_rounded,
+                      size: 14, color: AppDesign.textMuted),
+                  const SizedBox(width: 6),
                   Text(
                     'Complete training to unlock assessment',
                     style: TextStyle(
                       fontSize: 11,
-                      color: Colors.grey[500],
-                      fontStyle: FontStyle.italic,
+                      color: AppDesign.textMuted,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ],

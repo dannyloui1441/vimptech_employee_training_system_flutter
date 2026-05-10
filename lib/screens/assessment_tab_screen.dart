@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
+import '../models/training_module.dart';
 import '../services/subject_service.dart';
 import '../services/training_progress_notifier.dart';
+import '../utils/app_design.dart';
 import 'assessment_screen.dart';
 import 'assessment_review_screen.dart';
 
 /// Assessment Tab Screen
 ///
-/// Lists assessments grouped by day with lock/unlock status.
+/// Lists assessments grouped by module with lock/unlock status.
+/// ALL status data comes from backend via SubjectService.
+/// Review button visibility is based on module.assessmentPassed (backend),
+/// NOT on notifier in-memory cache.
 class AssessmentTabScreen extends StatefulWidget {
   final TrainingProgressNotifier progressNotifier;
 
@@ -20,19 +25,10 @@ class AssessmentTabScreen extends StatefulWidget {
 }
 
 class _AssessmentTabScreenState extends State<AssessmentTabScreen> {
-  late final List<Map<String, dynamic>> _modules =
-      SubjectService().getModulesAsMap();
+  List<TrainingModule> get _modules => SubjectService().modules;
 
   @override
   Widget build(BuildContext context) {
-    final modulesByDay = <int, List<Map<String, dynamic>>>{};
-    for (final module in _modules) {
-      final day = (module['dayNumber'] ?? 1) as int;
-      modulesByDay.putIfAbsent(day, () => []).add(module);
-    }
-
-    final sortedDays = modulesByDay.keys.toList()..sort();
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Assessments'),
@@ -40,30 +36,54 @@ class _AssessmentTabScreenState extends State<AssessmentTabScreen> {
       ),
       body: ListenableBuilder(
         listenable: TrainingProgressNotifier(),
-        builder: (context, _) => ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: sortedDays.length,
-          itemBuilder: (context, index) {
-            final day = sortedDays[index];
-            final modules = modulesByDay[day]!;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: _buildDaySection(day, modules),
-            );
-          },
-        ),
+        builder: (context, _) {
+          final modules = _modules;
+          final modulesByModule = <int, List<TrainingModule>>{};
+          for (final module in modules) {
+            final moduleNumber = module.module;
+            modulesByModule.putIfAbsent(moduleNumber, () => []).add(module);
+          }
+
+          final sortedModules = modulesByModule.keys.toList()..sort();
+
+          return RefreshIndicator(
+            onRefresh: () async {
+              await SubjectService().loadSubjects();
+              widget.progressNotifier.refresh();
+              if (mounted) setState(() {});
+            },
+            color: AppDesign.primary,
+            child: ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+              itemCount: sortedModules.length,
+              itemBuilder: (context, index) {
+                final moduleNumber = sortedModules[index];
+                final mods = modulesByModule[moduleNumber]!;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 18),
+                  child: _buildModuleSection(moduleNumber, mods),
+                );
+              },
+            ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildDaySection(int day, List<Map<String, dynamic>> modules) {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+  Widget _buildModuleSection(
+      int moduleNumber, List<TrainingModule> modules) {
+    final scheduledDay =
+        modules.isNotEmpty ? modules.first.scheduledDay : null;
+    final titleText = scheduledDay != null
+        ? 'Module $moduleNumber • Day $scheduledDay'
+        : 'Module $moduleNumber';
+
+    return Container(
+      decoration: AppDesign.cardDecoration,
       child: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -71,30 +91,26 @@ class _AssessmentTabScreenState extends State<AssessmentTabScreen> {
               children: [
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.blue.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: AppDesign.statusBadge(AppDesign.primary),
                   child: Text(
-                    'Day $day',
-                    style: const TextStyle(
-                      color: Colors.blue,
+                    titleText,
+                    style: TextStyle(
+                      color: AppDesign.primary,
                       fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                      letterSpacing: 0.1,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                const Text(
+                const SizedBox(width: 10),
+                Text(
                   'Assessments',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: AppDesign.sectionTitle,
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             ...modules.map((module) => _buildModuleTile(module)).toList(),
           ],
         ),
@@ -102,87 +118,86 @@ class _AssessmentTabScreenState extends State<AssessmentTabScreen> {
     );
   }
 
-  Widget _buildModuleTile(Map<String, dynamic> module) {
-    final moduleId = module['id'] as String;
-    final title = module['title'] as String? ?? 'Module';
-    final assessmentStatus =
-        widget.progressNotifier.getAssessmentStatus(moduleId);
-    final result = widget.progressNotifier.getAssessmentResult(moduleId);
+  Widget _buildModuleTile(TrainingModule module) {
+    final moduleId = module.id;
+    final title = module.title;
 
-    // Determine status text, colors, and navigation
+    // Determine status from backend fields
+    final contentProgress = module.contentProgressPercent;
+    final assessmentPassed = module.assessmentPassed;
+
+    // PART 3: Review button visibility based on module.assessmentPassed (backend)
+    // NOT based on notifier in-memory cache
+
+    // Determine assessment status from backend
+    // assessmentPassed == true → completed
+    // contentProgress >= 100 && !assessmentPassed → unlocked (ready to take)
+    // contentProgress < 100 → locked
     String statusText;
     Color statusColor;
-    Color statusBgColor;
     VoidCallback? onTapAction;
 
-    switch (assessmentStatus) {
-      case AssessmentStatus.completed:
-        statusText = 'Completed';
-        statusColor = const Color(0xFF4CAF50);
-        statusBgColor = const Color(0xFF4CAF50).withOpacity(0.1);
-        // Navigate to review screen for completed assessments
-        if (result != null) {
-          onTapAction = () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => AssessmentReviewScreen(
-                  moduleId: moduleId,
-                  moduleTitle: title,
-                  result: result,
-                ),
-              ),
-            );
-          };
-        }
-        break;
-      case AssessmentStatus.unlocked:
-        statusText = 'Start Assessment';
-        statusColor = const Color(0xFF3F51B5);
-        statusBgColor = const Color(0xFF3F51B5).withOpacity(0.1);
-        // Navigate to assessment screen for unlocked assessments
-        onTapAction = () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => AssessmentScreen(
-                moduleId: moduleId,
-                moduleTitle: title,
-                dayNumber: module['dayNumber'] as int?,
-              ),
+    if (assessmentPassed) {
+      // COMPLETED — review available via backend API
+      statusText = 'Completed';
+      statusColor = AppDesign.success;
+      onTapAction = () {
+        // Navigate to review screen — data fetched from backend, not notifier
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => AssessmentReviewScreen(
+              moduleId: moduleId,
+              moduleTitle: title,
             ),
-          ).then((_) => setState(() {}));
-        };
-        break;
-      case AssessmentStatus.locked:
-        statusText = 'Locked';
-        statusColor = Colors.grey;
-        statusBgColor = Colors.grey.withOpacity(0.1);
-        // Show snackbar for locked assessments
-        onTapAction = () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Complete the module to unlock this assessment.'),
-              duration: Duration(seconds: 2),
+          ),
+        );
+      };
+    } else if (contentProgress >= 100) {
+      // UNLOCKED
+      statusText = 'Start Assessment';
+      statusColor = AppDesign.primaryLight;
+      onTapAction = () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => AssessmentScreen(
+              moduleId: moduleId,
+              moduleTitle: title,
+              moduleNumber: module.module,
+              scheduledDay: module.scheduledDay,
             ),
-          );
-        };
-        break;
+          ),
+        ).then((_) => setState(() {}));
+      };
+    } else {
+      // LOCKED
+      statusText = 'Locked';
+      statusColor = AppDesign.textTertiary;
+      onTapAction = () {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Complete the module to unlock this assessment.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      };
     }
 
     // Build the clean, simplified tile
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: assessmentStatus == AssessmentStatus.completed
-            ? const Color(0xFF4CAF50).withOpacity(0.05)
-            : Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: assessmentPassed
+            ? AppDesign.successLight
+            : AppDesign.surface,
+        borderRadius: BorderRadius.circular(AppDesign.radiusMd),
         border: Border.all(
-          color: assessmentStatus == AssessmentStatus.completed
-              ? const Color(0xFF4CAF50).withOpacity(0.2)
-              : Colors.grey.withOpacity(0.2),
+          color: assessmentPassed
+              ? AppDesign.success.withOpacity(0.2)
+              : AppDesign.border.withOpacity(0.5),
+          width: 0.5,
         ),
       ),
       child: Column(
@@ -191,7 +206,7 @@ class _AssessmentTabScreenState extends State<AssessmentTabScreen> {
           // Title and status row
           Row(
             children: [
-              Expanded(
+                  Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -200,14 +215,18 @@ class _AssessmentTabScreenState extends State<AssessmentTabScreen> {
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
                         fontSize: 15,
+                        color: AppDesign.textPrimary,
+                        letterSpacing: -0.1,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 5),
                     Text(
-                      module['type']?.toString().toUpperCase() ?? '',
+                      module.type.toUpperCase(),
                       style: TextStyle(
                         fontSize: 11,
-                        color: Colors.grey[600],
+                        color: AppDesign.textTertiary,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.3,
                       ),
                     ),
                   ],
@@ -215,52 +234,43 @@ class _AssessmentTabScreenState extends State<AssessmentTabScreen> {
               ),
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: statusBgColor,
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: AppDesign.statusBadge(statusColor),
                 child: Text(
                   statusText,
-                  style: TextStyle(
+                  style: AppDesign.badgeLabel.copyWith(
                     color: statusColor,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 11,
                   ),
                 ),
               ),
             ],
           ),
 
-          // For completed assessments, show score and review button
-          if (assessmentStatus == AssessmentStatus.completed &&
-              result != null) ...[
-            const SizedBox(height: 12),
+          // For completed assessments, show review button (ALWAYS, not dependent on notifier)
+          if (assessmentPassed) ...[
+            const SizedBox(height: 14),
             Row(
               children: [
-                _buildResultBadge(
-                  Icons.score,
-                  'Score: ${result.score}/${result.total}',
-                ),
-                const SizedBox(width: 8),
-                _buildResultBadge(
-                  Icons.percent,
-                  '${result.percentage.toStringAsFixed(1)}%',
-                ),
                 const Spacer(),
                 ElevatedButton.icon(
                   onPressed: onTapAction,
-                  icon: const Icon(Icons.rate_review, size: 16),
+                  icon: const Icon(Icons.rate_review_rounded, size: 16),
                   label: const Text('Review'),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.blue,
+                    backgroundColor: AppDesign.primary,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
+                      horizontal: 16,
                       vertical: 8,
                     ),
-                    textStyle: const TextStyle(fontSize: 12),
+                    textStyle: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                     elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppDesign.radiusSm),
+                    ),
                   ),
                 ),
               ],
@@ -268,24 +278,24 @@ class _AssessmentTabScreenState extends State<AssessmentTabScreen> {
           ]
           // For unlocked/locked assessments, make the whole tile tappable
           else ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             InkWell(
               onTap: onTapAction,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(AppDesign.radiusSm),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
                   children: [
                     Icon(
-                      assessmentStatus == AssessmentStatus.unlocked
-                          ? Icons.play_circle_outline
-                          : Icons.lock_outline,
+                      contentProgress >= 100
+                          ? Icons.play_circle_outline_rounded
+                          : Icons.lock_outline_rounded,
                       color: statusColor,
                       size: 18,
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      assessmentStatus == AssessmentStatus.unlocked
+                      contentProgress >= 100
                           ? 'Tap to start assessment'
                           : 'Complete module to unlock',
                       style: TextStyle(
@@ -304,29 +314,4 @@ class _AssessmentTabScreenState extends State<AssessmentTabScreen> {
     );
   }
 
-  Widget _buildResultBadge(IconData icon, String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.blue.withOpacity(0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: Colors.blue),
-          const SizedBox(width: 4),
-          Text(
-            text,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: Colors.blue,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

@@ -3,6 +3,7 @@ import 'main_container_screen.dart';
 import '../services/auth_service.dart';
 import '../models/login_request.dart';
 import '../models/auth_exception.dart';
+import '../utils/app_design.dart';
 
 /// Login Screen
 ///
@@ -152,11 +153,11 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey[100],
+      backgroundColor: AppDesign.surface,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
+            padding: const EdgeInsets.all(28),
             child: Form(
               key: _formKey,
               child: Column(
@@ -166,41 +167,40 @@ class _LoginScreenState extends State<LoginScreen> {
                   // VimpTech Logo
                   Image.asset(
                     'assets/images/vimptech_logo.png',
-                    height: 100,
+                    height: 90,
                     fit: BoxFit.contain,
                   ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'VimpTech Training App',
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: Colors.grey[800],
-                        ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'VimpTech Training',
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                      color: AppDesign.textPrimary,
+                      letterSpacing: -0.5,
+                    ),
                     textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 8),
-                  Text(
+                  const SizedBox(height: 6),
+                  const Text(
                     'Sign in to continue',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Colors.grey[600],
-                        ),
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: AppDesign.textTertiary,
+                      fontWeight: FontWeight.w500,
+                    ),
                     textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 48),
+                  const SizedBox(height: 40),
 
                   // Email Field
                   TextFormField(
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
-                    decoration: InputDecoration(
+                    decoration: const InputDecoration(
                       labelText: 'Email',
                       hintText: 'Enter your email',
-                      prefixIcon: const Icon(Icons.email_outlined),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      filled: true,
-                      fillColor: Colors.white,
+                      prefixIcon: Icon(Icons.email_outlined, size: 20),
                     ),
                     validator: _validateEmail,
                   ),
@@ -210,15 +210,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   TextFormField(
                     controller: _passwordController,
                     obscureText: true,
-                    decoration: InputDecoration(
+                    decoration: const InputDecoration(
                       labelText: 'Password',
                       hintText: 'Enter your password',
-                      prefixIcon: const Icon(Icons.lock_outlined),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      filled: true,
-                      fillColor: Colors.white,
+                      prefixIcon: Icon(Icons.lock_outlined, size: 20),
                     ),
                     validator: _validatePassword,
                   ),
@@ -227,26 +222,29 @@ class _LoginScreenState extends State<LoginScreen> {
                   // Error Message Display
                   if (_errorMessage != null)
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: Colors.red[50],
-                        border: Border.all(color: Colors.red[300]!),
-                        borderRadius: BorderRadius.circular(8),
+                        color: AppDesign.errorLight,
+                        border: Border.all(
+                          color: AppDesign.error.withOpacity(0.3),
+                        ),
+                        borderRadius: BorderRadius.circular(AppDesign.radiusMd),
                       ),
                       child: Row(
                         children: [
-                          Icon(
-                            Icons.error_outline,
-                            color: Colors.red[700],
-                            size: 20,
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            color: AppDesign.error,
+                            size: 18,
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               _errorMessage!,
-                              style: TextStyle(
-                                color: Colors.red[700],
-                                fontSize: 14,
+                              style: const TextStyle(
+                                color: AppDesign.error,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ),
@@ -262,7 +260,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     style: ElevatedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(AppDesign.radiusMd),
                       ),
                     ),
                     child: _isLoading
@@ -278,8 +276,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         : const Text(
                             'Login',
                             style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                   ),

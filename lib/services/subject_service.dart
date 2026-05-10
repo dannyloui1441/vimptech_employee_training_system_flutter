@@ -1,10 +1,10 @@
 import '../models/training_module.dart';
 import 'api_service.dart';
-import 'training_progress_notifier.dart';
 
 /// Subject Service
 /// Fetches the employee's assigned subjects and modules from the backend.
 /// Caches the result in memory so screens don't make repeated API calls.
+/// This is the SINGLE SOURCE OF TRUTH for all module data in the app.
 class SubjectService {
   // Singleton
   static final SubjectService _instance = SubjectService._internal();
@@ -23,7 +23,7 @@ class SubjectService {
   List<TrainingModule> get modules => _modules;
 
   /// Fetches subjects from API and builds the module list.
-  /// Call this once after login.
+  /// Call this once after login, or to refresh data from backend.
   Future<void> loadSubjects() async {
     print('LOAD SUBJECTS CALLED');
     print('API isAuthenticated: ${ApiService().isAuthenticated}');
@@ -53,11 +53,12 @@ class SubjectService {
 
         allModules.add(TrainingModule.fromJson({
           'id': rawModule['id'],
-          'title': firstMaterial?['title'] ?? 'Module ${rawModule['day']}',
+          'title': firstMaterial?['title'] ?? 'Module ${rawModule['module']}',
           'description': '',
           'contentType': firstMaterial?['type'] ?? 'video',
           'content': firstMaterial?['mediaUrl'] ?? '',
-          'dayNumber': rawModule['day'],
+          'module': rawModule['module'],
+          'scheduledDay': rawModule['scheduledDay'],
           'type': firstMaterial?['type'] ?? 'video',
           'mode': mode,
           'gapValue': rawModule['gapValue'] ?? 0,
@@ -66,43 +67,24 @@ class SubjectService {
           'mediaUrl': firstMaterial?['mediaUrl'],
           'assignedAt': assignedAt,
           'subjectId': subjectId,
-          'isLocked': false, // unlock logic handled by TrainingProgressNotifier
+          'isLocked': false,
+          'content_progress_percent': rawModule['content_progress_percent'],
+          'assessment_passed': rawModule['assessment_passed'],
+          'overall_progress': rawModule['overall_progress'],
         }));
+        print('[SubjectService] module=${rawModule['id']} '
+            'content_progress=${rawModule['content_progress_percent']} '
+            'assessment_passed=${rawModule['assessment_passed']} '
+            'overall_progress=${rawModule['overall_progress']}');
       }
     }
 
     _modules = allModules;
+    print('PARSED MODULES: $_modules');
     _loaded = true;
-
-    // Register module metadata with TrainingProgressNotifier for unlock logic
-    TrainingProgressNotifier().registerModules(getModulesAsMap());
   }
 
-  /// Returns modules as List<Map<String, dynamic>> for screens
-  /// that expect the old DummyDatabase format
-  List<Map<String, dynamic>> getModulesAsMap() {
-    return _modules
-        .map((m) => {
-              'id': m.id,
-              'title': m.title,
-              'description': m.description,
-              'contentType': m.contentType,
-              'content': m.content,
-              'dayNumber': m.dayNumber,
-              'type': m.type,
-              'mode': m.mode,
-              'gapValue': m.gapValue,
-              'gapUnit': m.gapUnit,
-              'materialType': m.materialType,
-              'mediaUrl': m.mediaUrl,
-              'isLocked': m.isLocked,
-              'youtubeUrl': m.mediaUrl,
-              'pdfAssetPath': m.mediaUrl,
-              'assignedAt': m.toJson()['assignedAt'],
-              'subjectId': m.toJson()['subjectId'],
-            })
-        .toList();
-  }
+
 
   /// Clears cache on logout
   void clear() {

@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import '../models/training_module.dart';
 import '../services/module_service.dart';
-import '../services/assessment_unlock_service.dart';
-import '../services/training_progress_notifier.dart';
+import '../services/api_service.dart';
+import '../services/subject_service.dart';
+import '../utils/app_design.dart';
 import 'assessment_screen.dart';
 import 'training_video_screen.dart';
 import 'pdf_viewer_screen.dart';
+import 'audio_player_screen.dart';
 
 /// Training Module Screen
 ///
@@ -32,8 +34,6 @@ class TrainingModuleScreen extends StatefulWidget {
 class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
   // Module service for fetching data
   final _moduleService = ModuleService();
-  final _progressNotifier = TrainingProgressNotifier();
-  final _assessmentService = AssessmentUnlockService();
 
   // Static session flag — shown once per login across all module screens
   static bool _hasShownProgramNoticeThisSession = false;
@@ -60,9 +60,6 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
     super.initState();
     _loadModule();
 
-    // Track this module as last viewed
-    TrainingProgressNotifier().setLastViewedModule(widget.moduleId);
-
     // Track scroll position for text content
     _scrollController.addListener(_onScroll);
 
@@ -81,16 +78,25 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
           barrierDismissible: false,
           builder: (ctx) => AlertDialog(
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppDesign.radiusXl),
             ),
-            title: const Row(
+            title: Row(
               children: [
-                Icon(Icons.info_outline, color: Color(0xFF3F51B5)),
-                SizedBox(width: 10),
-                Expanded(
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: AppDesign.iconContainer(AppDesign.primary),
+                  child: const Icon(Icons.info_outline_rounded,
+                      color: AppDesign.primary, size: 18),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
                   child: Text(
                     'Training Programme Notice',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppDesign.textPrimary,
+                    ),
                   ),
                 ),
               ],
@@ -98,7 +104,11 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
             content: const Text(
               'After successful completion of full material and passing the '
               'assessment only the pass certificate will be issued.',
-              style: TextStyle(fontSize: 14, height: 1.5),
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.5,
+                color: AppDesign.textSecondary,
+              ),
             ),
             actions: [
               ElevatedButton(
@@ -134,9 +144,7 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
       setState(() {
         _module = module;
         _currentTextPage = module.currentPage ?? 1;
-        _isAssessmentUnlocked =
-            _assessmentService.isAssessmentUnlocked(module.id) ||
-                _progressNotifier.isProgress100(module.id);
+        _isAssessmentUnlocked = module.contentProgressPercent >= 100;
         _isLoading = false;
       });
 
@@ -230,7 +238,8 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
         builder: (context) => AssessmentScreen(
           moduleId: _module!.id,
           moduleTitle: _module!.title,
-          dayNumber: _module!.dayNumber,
+          moduleNumber: _module!.module,
+          scheduledDay: _module!.scheduledDay,
         ),
       ),
     ).then((_) {
@@ -243,14 +252,14 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
   IconData _getContentTypeIcon(String contentType) {
     switch (contentType.toLowerCase()) {
       case 'video':
-        return Icons.video_library;
+        return Icons.play_circle_outline_rounded;
       case 'audio':
-        return Icons.headphones;
+        return Icons.headphones_rounded;
       case 'pdf':
-        return Icons.picture_as_pdf;
+        return Icons.picture_as_pdf_rounded;
       case 'text':
       default:
-        return Icons.article;
+        return Icons.article_rounded;
     }
   }
 
@@ -292,17 +301,25 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
 
   /// Builds loading state
   Widget _buildLoadingState() {
-    return const Center(
+    return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          CircularProgressIndicator(),
-          SizedBox(height: 16),
-          Text(
+          SizedBox(
+            width: 40,
+            height: 40,
+            child: CircularProgressIndicator(
+              strokeWidth: 3,
+              valueColor: AlwaysStoppedAnimation<Color>(AppDesign.primary),
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Text(
             'Loading module...',
             style: TextStyle(
-              fontSize: 16,
-              color: Colors.grey,
+              fontSize: 15,
+              color: AppDesign.textTertiary,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ],
@@ -314,28 +331,37 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
   Widget _buildErrorState() {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24.0),
+        padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(
-              Icons.error_outline,
-              size: 64,
-              color: Colors.red,
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: AppDesign.iconContainer(AppDesign.error),
+              child: const Icon(
+                Icons.error_outline_rounded,
+                size: 40,
+                color: AppDesign.error,
+              ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             Text(
               'Error Loading Module',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppDesign.textPrimary,
+                letterSpacing: -0.3,
+              ),
             ),
             const SizedBox(height: 8),
             Text(
               _errorMessage ?? 'An unknown error occurred',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Colors.grey[600],
-                  ),
+              style: const TextStyle(
+                fontSize: 14,
+                color: AppDesign.textSecondary,
+                height: 1.4,
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 24),
@@ -380,18 +406,18 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
   Widget _buildReminderBanner() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: const BoxDecoration(
-        color: Color(0xFFE8F5E9),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppDesign.successLight,
         border: Border(
-          bottom: BorderSide(color: Color(0xFFA5D6A7), width: 1),
+          bottom: BorderSide(color: AppDesign.success.withOpacity(0.2), width: 1),
         ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.menu_book, color: Color(0xFF388E3C), size: 20),
-          const SizedBox(width: 10),
+          Icon(Icons.menu_book_rounded, color: AppDesign.success, size: 20),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
               'Keep book and pen ready before you start your training. '
@@ -399,14 +425,18 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
               'training material session.',
               style: TextStyle(
                 fontSize: 12,
-                color: Colors.green.shade800,
-                height: 1.4,
+                color: AppDesign.success,
+                height: 1.45,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ),
           GestureDetector(
             onTap: () => setState(() => _bannerDismissed = true),
-            child: Icon(Icons.close, size: 18, color: Colors.green.shade700),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Icon(Icons.close_rounded, size: 18, color: AppDesign.success),
+            ),
           ),
         ],
       ),
@@ -416,11 +446,11 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
   /// Builds the module header
   Widget _buildModuleHeader() {
     return Container(
-      padding: const EdgeInsets.all(16.0),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.blue[50],
+        color: AppDesign.primarySoft,
         border: Border(
-          bottom: BorderSide(color: Colors.grey[300]!),
+          bottom: BorderSide(color: AppDesign.border),
         ),
       ),
       child: Column(
@@ -429,52 +459,56 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
           // Title
           Text(
             _module!.title,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Day ${_module!.dayNumber}',
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.blue[700],
-              fontWeight: FontWeight.w600,
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: AppDesign.textPrimary,
+              letterSpacing: -0.3,
+              height: 1.3,
             ),
           ),
           const SizedBox(height: 8),
+          Text(
+            'Module ${_module!.module} • Day ${_module!.scheduledDay}',
+            style: TextStyle(
+              fontSize: 14,
+              color: AppDesign.primary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 10),
           // Description
           Text(
             _module!.description,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Colors.grey[700],
-                ),
+            style: const TextStyle(
+              fontSize: 14,
+              color: AppDesign.textSecondary,
+              height: 1.45,
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           // Content Type Badge
           Row(
             children: [
               Icon(
                 _getContentTypeIcon(_module!.contentType),
-                size: 18,
-                color: Colors.blue[700],
+                size: 16,
+                color: AppDesign.primary,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 6,
+                  vertical: 5,
                 ),
-                decoration: BoxDecoration(
-                  color: Colors.blue.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(20),
-                ),
+                decoration: AppDesign.statusBadge(AppDesign.primary),
                 child: Text(
                   _module!.contentType.toUpperCase(),
                   style: TextStyle(
-                    color: Colors.blue[700],
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                    color: AppDesign.primary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
                   ),
                 ),
               ),
@@ -490,32 +524,36 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
     final totalPages = _module!.totalPages ?? 1;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      color: Colors.grey[100],
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      color: AppDesign.surface,
       child: Row(
         children: [
           Icon(
-            Icons.book,
+            Icons.book_rounded,
             size: 16,
-            color: Colors.grey[600],
+            color: AppDesign.textTertiary,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Text(
             'Page $_currentTextPage of $totalPages',
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.grey[700],
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppDesign.textSecondary,
               fontWeight: FontWeight.w500,
             ),
           ),
           const Spacer(),
           // Progress percentage
-          Text(
-            '${((_currentTextPage / totalPages) * 100).toStringAsFixed(0)}%',
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.grey[700],
-              fontWeight: FontWeight.w500,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: AppDesign.statusBadge(AppDesign.primary),
+            child: Text(
+              '${((_currentTextPage / totalPages) * 100).toStringAsFixed(0)}%',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppDesign.primary,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -543,43 +581,59 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
   Widget _buildTextContent() {
     return SingleChildScrollView(
       controller: _scrollController,
-      padding: const EdgeInsets.all(16.0),
+      padding: const EdgeInsets.all(20),
       child: Text(
         _module!.content,
-        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-              height: 1.6,
-            ),
+        style: const TextStyle(
+          fontSize: 15,
+          height: 1.7,
+          color: AppDesign.textPrimary,
+        ),
       ),
     );
   }
 
   /// Builds PDF content display - navigates to PDF viewer
   Widget _buildPdfContent() {
+    final url = _module!.mediaUrl;
+
+    if (url == null || url.isEmpty) {
+      return const Center(
+        child: Text(
+          "Media URL is missing or invalid",
+          style: TextStyle(color: AppDesign.error),
+        ),
+      );
+    }
+
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24.0),
+        padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 150,
-              height: 150,
+              width: 120,
+              height: 120,
               decoration: BoxDecoration(
-                color: Colors.red[100],
+                color: AppDesign.errorLight,
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                Icons.picture_as_pdf,
-                size: 70,
-                color: Colors.red[700],
+              child: const Icon(
+                Icons.picture_as_pdf_rounded,
+                size: 56,
+                color: AppDesign.error,
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
             Text(
               _module!.title,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppDesign.textPrimary,
+                letterSpacing: -0.3,
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
@@ -587,11 +641,12 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
               'View this PDF document to complete the training module',
               style: TextStyle(
                 fontSize: 14,
-                color: Colors.grey,
+                color: AppDesign.textSecondary,
+                height: 1.4,
               ),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
             ElevatedButton.icon(
               onPressed: () {
                 Navigator.push(
@@ -599,24 +654,27 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
                   MaterialPageRoute(
                     builder: (context) => PdfViewerScreen(
                       moduleId: _module!.id,
-                      pdfAssetPath: _module!.content,
+                      pdfUrl: url,
                       title: _module!.title,
                     ),
                   ),
                 );
               },
-              icon: const Icon(Icons.open_in_new),
+              icon: const Icon(Icons.open_in_new_rounded),
               label: const Text('Open PDF'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
+                backgroundColor: const Color(0xFFCC4444),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 32,
-                  vertical: 16,
+                  vertical: 14,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppDesign.radiusMd),
                 ),
                 textStyle: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
@@ -628,43 +686,57 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
 
   /// Builds video content display with navigation to video player
   Widget _buildVideoContent() {
+    final url = _module!.mediaUrl;
+
+    if (url == null || url.isEmpty) {
+      return const Center(
+        child: Text(
+          "Media URL is missing or invalid",
+          style: TextStyle(color: AppDesign.error),
+        ),
+      );
+    }
+
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24.0),
+        padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 200,
-              height: 200,
+              width: 140,
+              height: 140,
               decoration: BoxDecoration(
-                color: Colors.blue[100],
+                color: AppDesign.primarySoft,
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                Icons.play_circle_filled,
-                size: 100,
-                color: Colors.blue[700],
+                Icons.play_circle_filled_rounded,
+                size: 72,
+                color: AppDesign.primary,
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
             const Text(
               'Training Video',
               style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: AppDesign.textPrimary,
+                letterSpacing: -0.3,
               ),
             ),
             const SizedBox(height: 8),
-            Text(
+            const Text(
               'Watch the video to complete this training module',
               style: TextStyle(
                 fontSize: 14,
-                color: Colors.grey[600],
+                color: AppDesign.textSecondary,
+                height: 1.4,
               ),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
             ElevatedButton.icon(
               onPressed: () {
                 Navigator.push(
@@ -672,23 +744,27 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
                   MaterialPageRoute(
                     builder: (context) => TrainingVideoScreen(
                       moduleId: widget.moduleId,
-                      videoUrl: _module!.content,
-                      dayNumber: _module?.dayNumber,
+                      videoUrl: url,
+                      moduleNumber: _module?.module,
+                      scheduledDay: _module?.scheduledDay,
                       moduleTitle: _module?.title,
                     ),
                   ),
                 );
               },
-              icon: const Icon(Icons.play_arrow),
+              icon: const Icon(Icons.play_arrow_rounded),
               label: const Text('Watch Video'),
               style: ElevatedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 32,
-                  vertical: 16,
+                  vertical: 14,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppDesign.radiusMd),
                 ),
                 textStyle: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
@@ -700,54 +776,68 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
 
   /// Builds audio content display - navigates to audio player
   Widget _buildAudioContent() {
+    final url = _module!.mediaUrl;
+
+    if (url == null || url.isEmpty) {
+      return const Center(
+        child: Text(
+          "Media URL is missing or invalid",
+          style: TextStyle(color: AppDesign.error),
+        ),
+      );
+    }
+
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24.0),
+        padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 200,
-              height: 200,
+              width: 140,
+              height: 140,
               decoration: BoxDecoration(
-                color: Colors.purple[100],
+                color: const Color(0xFFF0E6F6),
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                Icons.headphones,
-                size: 100,
-                color: Colors.purple[700],
+              child: const Icon(
+                Icons.headphones_rounded,
+                size: 72,
+                color: Color(0xFF7B4FB0),
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
             const Text(
               'Audio Training',
               style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: AppDesign.textPrimary,
+                letterSpacing: -0.3,
               ),
             ),
             const SizedBox(height: 8),
-            Text(
+            const Text(
               'Listen to the audio to complete this training module',
               style: TextStyle(
                 fontSize: 14,
-                color: Colors.grey[600],
+                color: AppDesign.textSecondary,
+                height: 1.4,
               ),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
             ElevatedButton.icon(
               onPressed: () {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (context) => TrainingVideoScreen(
+                    builder: (context) => AudioPlayerScreen(
                       moduleId: widget.moduleId,
-                      videoUrl: _module!.content,
-                      dayNumber: _module?.dayNumber,
+                      audioUrl: url,
+                      moduleNumber: _module?.module,
+                      scheduledDay: _module?.scheduledDay,
                       moduleTitle: _module?.title,
-                      isAudioMode: true,
                     ),
                   ),
                 ).then((_) {
@@ -755,18 +845,21 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
                   _loadModule();
                 });
               },
-              icon: const Icon(Icons.play_arrow),
+              icon: const Icon(Icons.play_arrow_rounded),
               label: const Text('Play Audio'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.purple,
+                backgroundColor: const Color(0xFF7B4FB0),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 32,
-                  vertical: 16,
+                  vertical: 14,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppDesign.radiusMd),
                 ),
                 textStyle: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
@@ -776,36 +869,68 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
     );
   }
 
-  /// DEV: Mark module as completed instantly for testing
-  void _markAsCompletedDev() {
+  /// Mark module as completed
+  Future<void> _markAsCompleted() async {
     if (_module == null) return;
 
-    // Use shared notifier for reactivity across all tabs
-    _progressNotifier.markModuleCompleted(_module!.id);
+    setState(() => _isLoading = true);
 
-    setState(() {
-      _isAssessmentUnlocked = true;
-      _contentViewed = true;
-    });
+    try {
+      await ApiService().updateModuleProgress(
+        moduleId: _module!.id,
+        subjectId: _module!.subjectId ?? '',
+        progress: 100,
+      );
+      print('CONTENT COMPLETED → PROGRESS SENT (Mark as Completed button)');
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('DEV: Module marked as completed!'),
-        backgroundColor: Colors.orange,
-        duration: Duration(seconds: 2),
-      ),
-    );
+      // Refresh topics from backend to get updated overall_progress
+      await SubjectService().loadSubjects();
+      print("PROGRESS SYNCED + UI REFRESHED");
+
+      if (mounted) {
+        setState(() {
+          _isAssessmentUnlocked = true;
+          _contentViewed = true;
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Module marked as completed!'),
+            backgroundColor: Color(0xFF1B8A4A),
+            duration: Duration(seconds: 2),
+          ),
+        );
+
+        // Reload module from updated cache
+        await _loadModule();
+      }
+    } catch (e) {
+      print("Progress update failed: $e");
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to mark as completed: $e')),
+        );
+      }
+    }
   }
 
   /// Builds assessment button
   Widget _buildAssessmentButton() {
     return Container(
-      padding: const EdgeInsets.all(16.0),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
         border: Border(
-          top: BorderSide(color: Colors.grey[300]!),
+          top: BorderSide(color: AppDesign.border),
         ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1A1F36).withOpacity(0.04),
+            blurRadius: 8,
+            offset: const Offset(0, -2),
+          ),
+        ],
       ),
       child: SafeArea(
         child: Column(
@@ -817,23 +942,23 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
                 onPressed:
                     _isAssessmentUnlocked ? _handleAssessmentAction : null,
                 style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  padding: const EdgeInsets.symmetric(vertical: 15),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(AppDesign.radiusMd),
                   ),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.quiz),
-                    const SizedBox(width: 8),
+                    const Icon(Icons.quiz_rounded, size: 20),
+                    const SizedBox(width: 10),
                     Text(
                       _isAssessmentUnlocked
                           ? _getAssessmentButtonText()
                           : 'Assessment Locked',
                       style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
@@ -841,26 +966,30 @@ class _TrainingModuleScreenState extends State<TrainingModuleScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            // DEV: Quick completion button for testing
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _markAsCompletedDev,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.orange,
-                  side: const BorderSide(color: Colors.orange),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+            // Mark as completed button
+            if ((_module?.contentProgressPercent ?? 0) < 100)
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _markAsCompleted,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppDesign.primaryLight,
+                    side: BorderSide(color: AppDesign.primaryLight.withOpacity(0.3)),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppDesign.radiusMd),
+                    ),
+                  ),
+                  icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                  label: const Text(
+                    'Mark as Completed',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
                   ),
                 ),
-                icon: const Icon(Icons.developer_mode),
-                label: const Text(
-                  'Mark as Completed (DEV)',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
               ),
-            ),
           ],
         ),
       ),

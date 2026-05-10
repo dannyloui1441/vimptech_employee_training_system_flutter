@@ -10,7 +10,8 @@ class TrainingModule {
   final String assessmentStatus; // not_started, in_progress, completed
   final int? totalPages; // For text content pagination
   final int? currentPage; // Current page/section
-  final int dayNumber; // Logical day assignment
+  final int module; // Module sequence number
+  final int scheduledDay; // Computed scheduled day from API
   final String type; // Simplified module type (video/pdf)
   final bool isCompleted;
   final String mode; // 'sequential' or 'scheduled'
@@ -19,6 +20,10 @@ class TrainingModule {
   final String? materialType; // content type from API ("video", "pdf", "audio")
   final String? mediaUrl; // actual URL or asset path from API
   final bool isLocked; // controls whether module is accessible
+  final String? subjectId;
+  final int contentProgressPercent;
+  final bool assessmentPassed;
+  final int overallProgress;
 
   TrainingModule({
     required this.id,
@@ -29,7 +34,8 @@ class TrainingModule {
     this.assessmentStatus = 'not_started',
     this.totalPages,
     this.currentPage,
-    this.dayNumber = 1,
+    this.module = 1,
+    this.scheduledDay = 1,
     String? type,
     this.isCompleted = false,
     this.mode = 'sequential',
@@ -38,6 +44,10 @@ class TrainingModule {
     this.materialType,
     this.mediaUrl,
     this.isLocked = false,
+    this.subjectId,
+    this.contentProgressPercent = 0,
+    this.assessmentPassed = false,
+    this.overallProgress = 0,
   }) : type = type ?? contentType;
 
   /// Creates a TrainingModule from JSON
@@ -51,7 +61,8 @@ class TrainingModule {
       assessmentStatus: json['assessmentStatus'] ?? 'not_started',
       totalPages: json['totalPages'],
       currentPage: json['currentPage'],
-      dayNumber: json['dayNumber'] ?? 1,
+      module: json['module'] ?? json['day'] ?? 1,
+      scheduledDay: json['scheduledDay'] ?? 1,
       type: json['type'] ?? json['contentType'] ?? 'text',
       isCompleted: json['isCompleted'] ?? false,
       mode: json['mode'] ?? 'sequential',
@@ -60,6 +71,13 @@ class TrainingModule {
       materialType: json['materialType'],
       mediaUrl: json['mediaUrl'],
       isLocked: json['isLocked'] ?? false,
+      subjectId: json['subjectId'],
+      contentProgressPercent: json['content_progress_percent'] ??
+          json['contentProgressPercent'] ??
+          0,
+      assessmentPassed:
+          json['assessment_passed'] ?? json['assessmentPassed'] ?? false,
+      overallProgress: json['overall_progress'] ?? json['overallProgress'] ?? 0,
     );
   }
 
@@ -74,7 +92,8 @@ class TrainingModule {
       'assessmentStatus': assessmentStatus,
       'totalPages': totalPages,
       'currentPage': currentPage,
-      'dayNumber': dayNumber,
+      'module': module,
+      'scheduledDay': scheduledDay,
       'type': type,
       'isCompleted': isCompleted,
       'mode': mode,
@@ -83,6 +102,10 @@ class TrainingModule {
       'materialType': materialType,
       'mediaUrl': mediaUrl,
       'isLocked': isLocked,
+      'subjectId': subjectId,
+      'contentProgressPercent': contentProgressPercent,
+      'assessmentPassed': assessmentPassed,
+      'overallProgress': overallProgress,
     };
   }
 }

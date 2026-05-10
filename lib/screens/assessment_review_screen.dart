@@ -1,85 +1,160 @@
 import 'package:flutter/material.dart';
-import '../models/assessment_models.dart';
-import '../services/assessment_service.dart';
-import '../services/training_progress_notifier.dart';
+import '../services/api_service.dart';
 
 /// Assessment Review Screen
 ///
 /// Read-only review of a completed assessment.
-/// Correct/incorrect state is derived directly from the stored
-/// [AssessmentAttempt] in [AssessmentService], which guarantees that
-/// the same shuffled correctAnswer used during scoring is used for display.
-class AssessmentReviewScreen extends StatelessWidget {
+/// Fetches review data from backend API — NOT from in-memory notifier.
+/// This ensures the review remains available after app restart.
+class AssessmentReviewScreen extends StatefulWidget {
   final String moduleId;
   final String moduleTitle;
-  final StoredAssessmentResult result;
 
   const AssessmentReviewScreen({
     super.key,
     required this.moduleId,
     required this.moduleTitle,
-    required this.result,
   });
 
-  /// The last stored attempt for this module — contains [QuestionInstance]s
-  /// (with correct shuffled answer keys) and [userAnswers].
-  AssessmentAttempt? get _lastAttempt =>
-      AssessmentService().getState(moduleId)?.attempts.lastOrNull;
+  @override
+  State<AssessmentReviewScreen> createState() => _AssessmentReviewScreenState();
+}
 
-  /// Lookup: questionId → QuestionInstance (for correctAnswer + explanation).
-  Map<String, QuestionInstance> _instanceMap(AssessmentAttempt attempt) => {
-        for (final q in attempt.questions) q.id: q,
-      };
+class _AssessmentReviewScreenState extends State<AssessmentReviewScreen> {
+  bool _isLoading = true;
+  String? _errorMessage;
+
+  // Backend review data
+  List<Map<String, dynamic>> _questions = [];
+  int _score = 0;
+  int _total = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadReview();
+  }
+
+  Future<void> _loadReview() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final data = await ApiService().fetchAssessmentReview(widget.moduleId);
+      if (!mounted) return;
+      setState(() {
+        _questions = List<Map<String, dynamic>>.from(data['questions'] ?? []);
+        _score = data['score'] as int? ?? 0;
+        _total = data['total'] as int? ?? _questions.length;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'No assessment review available';
+        _isLoading = false;
+      });
+      print('AssessmentReviewScreen: Failed to load review — $e');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final attempt = _lastAttempt;
-
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
-        title: Text('$moduleTitle Review'),
+        title: Text('${widget.moduleTitle} Review'),
         backgroundColor: const Color(0xFF3F51B5),
         foregroundColor: Colors.white,
         elevation: 0,
       ),
-      body: Column(
-        children: [
-          _buildSummaryHeader(),
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              itemCount: result.questions.length,
-              itemBuilder: (context, index) {
-                final storedQ = result.questions[index];
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : _errorMessage != null
+              ? _buildError()
+              : Column(
+                  children: [
+                    _buildSummaryHeader(),
+                    Expanded(
+                      child: ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                        itemCount: _questions.length,
+                        itemBuilder: (context, index) {
+                          final q = _questions[index];
 
-                // ── Attempt-based comparison (Step 1 of fix) ─────────────
-                // Use userAnswers from the stored attempt, and correctAnswer
-                // from the matching QuestionInstance. Both are guaranteed to
-                // reference the same shuffled key space.
-                final String? userAnswer =
-                    attempt?.userAnswers[storedQ.questionId];
-                final QuestionInstance? instance = attempt != null
-                    ? _instanceMap(attempt)[storedQ.questionId]
-                    : null;
-                final String? correctAnswer = instance?.correctAnswer;
-                final bool isUserCorrect = userAnswer != null &&
-                    correctAnswer != null &&
-                    userAnswer == correctAnswer;
+                          final String questionText =
+                              q['text'] as String? ?? '';
+                          final Map<String, String> options = {
+                            'A': q['optionA'] as String? ?? '',
+                            'B': q['optionB'] as String? ?? '',
+                            'C': q['optionC'] as String? ?? '',
+                            'D': q['optionD'] as String? ?? '',
+                          };
+                          final String? selectedAnswer =
+                              q['selectedAnswer'] as String?;
+                          final String? correctAnswer =
+                              q['correctAnswer'] as String?;
+                          final String explanation =
+                              q['explanation'] as String? ?? '';
 
-                return _buildQuestionCard(
-                  context,
-                  index: index,
-                  storedQ: storedQ,
-                  userAnswer: userAnswer,
-                  correctAnswer: correctAnswer,
-                  isUserCorrect: isUserCorrect,
-                  explanation: instance?.explanation ?? '',
-                );
-              },
+                          // PART 4: Correct answer comparison using ONLY
+                          // selectedAnswer == correctAnswer (both A/B/C/D)
+                          final bool isUserCorrect = selectedAnswer != null &&
+                              correctAnswer != null &&
+                              selectedAnswer == correctAnswer;
+
+                          return _buildQuestionCard(
+                            context,
+                            index: index,
+                            questionText: questionText,
+                            options: options,
+                            selectedAnswer: selectedAnswer,
+                            correctAnswer: correctAnswer,
+                            isUserCorrect: isUserCorrect,
+                            explanation: explanation,
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+    );
+  }
+
+  // ── Error fallback ────────────────────────────────────────────────────────────
+
+  Widget _buildError() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.quiz_outlined,
+              size: 64,
+              color: Color(0xFFBDBDBD),
             ),
-          ),
-        ],
+            const SizedBox(height: 16),
+            Text(
+              _errorMessage!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 16,
+                color: Color(0xFF616161),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 24),
+            OutlinedButton.icon(
+              onPressed: _loadReview,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -87,7 +162,8 @@ class AssessmentReviewScreen extends StatelessWidget {
   // ── Summary header ──────────────────────────────────────────────────────────
 
   Widget _buildSummaryHeader() {
-    final passed = result.percentage >= 70;
+    final percentage = _total > 0 ? (_score / _total) * 100.0 : 0.0;
+    final passed = percentage >= 70;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 24),
@@ -105,9 +181,9 @@ class AssessmentReviewScreen extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           _buildStatPill(
-              '${result.score}/${result.total}', 'Score', Icons.quiz_outlined),
+              '$_score/$_total', 'Score', Icons.quiz_outlined),
           Container(width: 1, height: 40, color: Colors.white24),
-          _buildStatPill('${result.percentage.toStringAsFixed(1)}%',
+          _buildStatPill('${percentage.toStringAsFixed(1)}%',
               'Percentage', Icons.percent),
           Container(width: 1, height: 40, color: Colors.white24),
           _buildStatPill(
@@ -143,8 +219,9 @@ class AssessmentReviewScreen extends StatelessWidget {
   Widget _buildQuestionCard(
     BuildContext context, {
     required int index,
-    required StoredQuestionData storedQ,
-    required String? userAnswer,
+    required String questionText,
+    required Map<String, String> options,
+    required String? selectedAnswer,
     required String? correctAnswer,
     required bool isUserCorrect,
     required String explanation,
@@ -169,7 +246,7 @@ class AssessmentReviewScreen extends StatelessWidget {
                 children: [
                   // Question text
                   Text(
-                    storedQ.questionText,
+                    questionText,
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
@@ -180,15 +257,15 @@ class AssessmentReviewScreen extends StatelessWidget {
                   const SizedBox(height: 14),
 
                   // ── STEP 2 — Colour-coded options ───────────────────────
-                  ...storedQ.options.entries.map((entry) {
+                  ...options.entries.map((entry) {
                     final String optionKey = entry.key;
                     final String optionText = entry.value;
 
-                    // Exact comparison variables as specified:
+                    // PART 4: Exact comparison — selectedAnswer == correctAnswer
                     final bool isCorrectOption =
                         correctAnswer != null && optionKey == correctAnswer;
                     final bool isUserSelected =
-                        userAnswer != null && optionKey == userAnswer;
+                        selectedAnswer != null && optionKey == selectedAnswer;
 
                     return _buildOptionRow(
                       optionKey: optionKey,

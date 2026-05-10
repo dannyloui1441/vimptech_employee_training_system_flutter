@@ -13,17 +13,27 @@ class AuthService {
     try {
       final data = await _api.login(request.email, request.password);
 
-      // Store auth token and employee ID in ApiService singleton
-      final token = data['token'] as String;
-      final user = data['user'] as Map<String, dynamic>;
+      print('LOGIN RAW DATA keys: ${data.keys.toList()}');
+
+      // Guard: backend may return 'token' or 'accessToken'
+      final token = (data['token'] ?? data['accessToken']) as String?;
+      if (token == null || token.isEmpty) {
+        print('LOGIN ERROR: No token in response — keys: ${data.keys.toList()}');
+        throw AuthException(
+          message: 'Login failed: server did not return a token.',
+          errorType: AuthErrorType.serverError,
+        );
+      }
+
+      final user = data['user'] as Map<String, dynamic>? ?? {};
+      print('LOGIN RESPONSE TOKEN: $token');
+
       _api.setAuth(
         token: token,
-        employeeId: user['id'].toString(),
+        employeeId: user['id']?.toString() ?? '',
       );
-
-      print('AUTH SET: token=$token employeeId=${user['id']}');
-      print('API isAuthenticated: ${_api.isAuthenticated}');
-      print('API token check: ${_api.employeeId}');
+      _api.setUserData(user);
+      print('TOKEN STORED OK — isAuthenticated: ${_api.isAuthenticated}');
 
       return LoginResponse(
         success: true,

@@ -7,13 +7,15 @@ import '../models/assessment_result.dart';
 class AssessmentResultScreen extends StatefulWidget {
   final AssessmentResult result;
   final String moduleTitle;
-  final int? dayNumber;
+  final int? moduleNumber;
+  final int? scheduledDay;
 
   const AssessmentResultScreen({
     super.key,
     required this.result,
     required this.moduleTitle,
-    this.dayNumber,
+    this.moduleNumber,
+    this.scheduledDay,
   });
 
   @override
@@ -62,8 +64,8 @@ class _AssessmentResultScreenState extends State<AssessmentResultScreen> {
       canPop: false,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.dayNumber != null
-              ? 'Day ${widget.dayNumber} Result'
+          title: Text(widget.moduleNumber != null
+              ? 'Module ${widget.moduleNumber} Result'
               : 'Assessment Result'),
           automaticallyImplyLeading: false,
           backgroundColor: widget.result.passed ? Colors.green : Colors.red,

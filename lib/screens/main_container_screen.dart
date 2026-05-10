@@ -7,6 +7,7 @@ import 'assessment_tab_screen.dart';
 import '../services/training_progress_notifier.dart';
 import '../services/subject_service.dart';
 import '../services/api_service.dart';
+import '../utils/app_design.dart';
 import '../widgets/app_intro_dialog.dart';
 
 /// Main Container Screen with 4-Tab Bottom Navigation
@@ -53,7 +54,9 @@ class _MainContainerScreenState extends State<MainContainerScreen> {
   Future<void> _initSubjects() async {
     try {
       await ApiService().waitForAuth();
+      print('MAIN: waitForAuth completed, token ready');
     } on TimeoutException {
+      print('MAIN: waitForAuth timed out');
       if (mounted) {
         setState(() {
           _isLoadingSubjects = false;
@@ -61,7 +64,8 @@ class _MainContainerScreenState extends State<MainContainerScreen> {
         });
       }
       return;
-    } catch (_) {
+    } catch (e) {
+      print('MAIN: waitForAuth error: $e');
       if (mounted) {
         setState(() {
           _isLoadingSubjects = false;
@@ -76,13 +80,17 @@ class _MainContainerScreenState extends State<MainContainerScreen> {
   Future<void> _loadSubjects() async {
     try {
       await SubjectService().loadSubjects();
+      print('MAIN: subjects loaded successfully');
       if (mounted) setState(() => _isLoadingSubjects = false);
     } catch (e) {
-      if (mounted)
+      print('MAIN: loadSubjects failed: $e');
+      if (mounted) {
         setState(() {
           _isLoadingSubjects = false;
-          _loadError = 'Failed to load training data. Please restart the app.';
+          // Show error but stay on screen — user can retry without re-login
+          _loadError = 'Failed to load training data.\n($e)';
         });
+      }
     }
   }
 
@@ -108,19 +116,30 @@ class _MainContainerScreenState extends State<MainContainerScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: _isLoadingSubjects
-          ? const Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 16),
-                  Text(
-                    'Loading your training data...',
-                    style: TextStyle(fontSize: 16, color: Colors.grey),
-                  ),
-                ],
-              ),
-            )
+           ? Center(
+               child: Column(
+                 mainAxisSize: MainAxisSize.min,
+                 children: [
+                   SizedBox(
+                     width: 40,
+                     height: 40,
+                     child: CircularProgressIndicator(
+                       strokeWidth: 3,
+                       valueColor: AlwaysStoppedAnimation<Color>(AppDesign.primary),
+                     ),
+                   ),
+                   const SizedBox(height: 20),
+                   const Text(
+                     'Loading your training data...',
+                     style: TextStyle(
+                       fontSize: 15,
+                       color: AppDesign.textTertiary,
+                       fontWeight: FontWeight.w500,
+                     ),
+                   ),
+                 ],
+               ),
+             )
           : _loadError != null
               ? Center(
                   child: Padding(
@@ -128,14 +147,22 @@ class _MainContainerScreenState extends State<MainContainerScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.error_outline,
-                            size: 48, color: Colors.red),
-                        const SizedBox(height: 16),
-                        Text(
+                         Container(
+                           padding: const EdgeInsets.all(14),
+                           decoration: AppDesign.iconContainer(AppDesign.error),
+                           child: const Icon(Icons.error_outline_rounded,
+                               size: 36, color: AppDesign.error),
+                         ),
+                         const SizedBox(height: 20),
+                         Text(
                           _loadError!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 16),
-                        ),
+                           textAlign: TextAlign.center,
+                           style: const TextStyle(
+                             fontSize: 15,
+                             color: AppDesign.textSecondary,
+                             height: 1.4,
+                           ),
+                         ),
                         const SizedBox(height: 16),
                         ElevatedButton(
                           onPressed: () {
@@ -176,34 +203,91 @@ class _MainContainerScreenState extends State<MainContainerScreen> {
                     );
                   },
                 ),
-      bottomNavigationBar: BottomNavigationBar(
-        type: BottomNavigationBarType.fixed,
-        currentIndex: _currentIndex,
-        onTap: (index) {
-          setState(() {
-            _currentIndex = index;
-          });
-        },
-        selectedItemColor: Colors.blue,
-        unselectedItemColor: Colors.grey,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home),
-            label: 'Home',
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: const Border(
+            top: BorderSide(
+              color: AppDesign.accent,
+              width: 1.5,
+            ),
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.school),
-            label: 'Training',
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF1A1F36).withOpacity(0.04),
+              blurRadius: 12,
+              offset: const Offset(0, -2),
+            ),
+          ],
+        ),
+        child: BottomNavigationBar(
+          type: BottomNavigationBarType.fixed,
+          currentIndex: _currentIndex,
+          onTap: (index) {
+            setState(() {
+              _currentIndex = index;
+            });
+          },
+          selectedItemColor: AppDesign.accent,
+          unselectedItemColor: AppDesign.textTertiary,
+          backgroundColor: Colors.white,
+          elevation: 0,
+          selectedFontSize: 11,
+          unselectedFontSize: 11,
+          selectedLabelStyle: const TextStyle(
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.1,
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.bar_chart),
-            label: 'Progress',
+          unselectedLabelStyle: const TextStyle(
+            fontWeight: FontWeight.w500,
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.assignment),
-            label: 'Assessment',
-          ),
-        ],
+          items: const [
+            BottomNavigationBarItem(
+              icon: Padding(
+                padding: EdgeInsets.only(bottom: 3),
+                child: Icon(Icons.home_outlined, size: 22),
+              ),
+              activeIcon: Padding(
+                padding: EdgeInsets.only(bottom: 3),
+                child: Icon(Icons.home_rounded, size: 22),
+              ),
+              label: 'Home',
+            ),
+            BottomNavigationBarItem(
+              icon: Padding(
+                padding: EdgeInsets.only(bottom: 3),
+                child: Icon(Icons.school_outlined, size: 22),
+              ),
+              activeIcon: Padding(
+                padding: EdgeInsets.only(bottom: 3),
+                child: Icon(Icons.school_rounded, size: 22),
+              ),
+              label: 'Training',
+            ),
+            BottomNavigationBarItem(
+              icon: Padding(
+                padding: EdgeInsets.only(bottom: 3),
+                child: Icon(Icons.bar_chart_outlined, size: 22),
+              ),
+              activeIcon: Padding(
+                padding: EdgeInsets.only(bottom: 3),
+                child: Icon(Icons.bar_chart_rounded, size: 22),
+              ),
+              label: 'Progress',
+            ),
+            BottomNavigationBarItem(
+              icon: Padding(
+                padding: EdgeInsets.only(bottom: 3),
+                child: Icon(Icons.assignment_outlined, size: 22),
+              ),
+              activeIcon: Padding(
+                padding: EdgeInsets.only(bottom: 3),
+                child: Icon(Icons.assignment_rounded, size: 22),
+              ),
+              label: 'Assessment',
+            ),
+          ],
+        ),
       ),
     );
   }

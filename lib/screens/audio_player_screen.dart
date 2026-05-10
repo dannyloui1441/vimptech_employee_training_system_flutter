@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
-import '../services/assessment_unlock_service.dart';
+import '../services/api_service.dart';
+import '../services/subject_service.dart';
 import '../services/training_progress_notifier.dart';
 import 'assessment_screen.dart';
 
@@ -13,17 +14,20 @@ import 'assessment_screen.dart';
 /// - Progress slider
 /// - Current time / Total duration display
 /// - Completion tracking when playback ends
+/// ALL progress is backend-driven.
 class AudioPlayerScreen extends StatefulWidget {
   final String moduleId;
-  final String audioPath;
-  final int? dayNumber;
+  final String audioUrl;
+  final int? moduleNumber;
+  final int? scheduledDay;
   final String? moduleTitle;
 
   const AudioPlayerScreen({
     Key? key,
     required this.moduleId,
-    required this.audioPath,
-    this.dayNumber,
+    required this.audioUrl,
+    this.moduleNumber,
+    this.scheduledDay,
     this.moduleTitle,
   }) : super(key: key);
 
@@ -35,17 +39,17 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   // Audio player instance
   late AudioPlayer _audioPlayer;
 
-  // Use shared progress notifier for reactivity
-  final _progressNotifier = TrainingProgressNotifier();
-  final _assessmentService = AssessmentUnlockService();
-
   // State variables
   Duration _currentPosition = Duration.zero;
   Duration _totalDuration = Duration.zero;
+  Duration _maxAllowedPosition = Duration.zero;
   bool _isPlaying = false;
   bool _isLoading = true;
   bool _assessmentUnlocked = false;
   String? _errorMessage;
+
+  // Guard: prevent sending progress to backend more than once
+  bool _progressSent = false;
 
   // Stream subscriptions
   StreamSubscription<Duration>? _positionSubscription;
@@ -56,32 +60,53 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   void initState() {
     super.initState();
     _audioPlayer = AudioPlayer();
-    _assessmentUnlocked =
-        _assessmentService.isAssessmentUnlocked(widget.moduleId);
-    _initializeAudio();
 
-    // Track this module as last viewed
-    TrainingProgressNotifier().setLastViewedModule(widget.moduleId);
+    // Check backend state for existing completion
+    final module = SubjectService()
+        .modules
+        .where((m) => m.id == widget.moduleId)
+        .firstOrNull;
+    _assessmentUnlocked =
+        module != null && module.contentProgressPercent >= 100;
+    
+    if (_assessmentUnlocked) {
+      _progressSent = true;
+    }
+
+    _initializeAudio();
   }
 
-  /// Initializes audio player with the asset
+  /// Initializes audio player with the network URL
   Future<void> _initializeAudio() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
+    if (widget.audioUrl.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = "Audio URL is missing or invalid.";
+        });
+      }
+      return;
+    }
+
     try {
-      // Load audio from assets
-      await _audioPlayer.setAsset(widget.audioPath);
+      // Load audio from network URL
+      await _audioPlayer.setUrl(widget.audioUrl);
 
       // Listen to position changes
       _positionSubscription = _audioPlayer.positionStream.listen((position) {
         if (mounted) {
           setState(() {
             _currentPosition = position;
+            // Track max listened position for anti-skip
+            if (position > _maxAllowedPosition) {
+              _maxAllowedPosition = position;
+            }
           });
-          _saveProgress();
         }
       });
 
@@ -108,9 +133,6 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
         }
       });
 
-      // Load any saved progress
-      _loadSavedProgress();
-
       setState(() {
         _isLoading = false;
       });
@@ -122,51 +144,55 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
     }
   }
 
-  /// Loads any previously saved progress
-  void _loadSavedProgress() {
-    final savedProgress = _progressNotifier.getProgress(widget.moduleId);
-    if (savedProgress != null) {
-      setState(() {
-        _assessmentUnlocked =
-            _assessmentService.isAssessmentUnlocked(widget.moduleId) ||
-                savedProgress.isCompleted;
-      });
-      // Resume from last position
-      if (savedProgress.lastWatchedSecond > 0) {
-        _audioPlayer
-            .seek(Duration(seconds: savedProgress.lastWatchedSecond.toInt()));
-      }
-    }
-  }
-
-  /// Saves current progress to service (through notifier for reactivity)
-  void _saveProgress() {
-    if (_totalDuration.inSeconds > 0) {
-      _progressNotifier.updateProgress(
-        moduleId: widget.moduleId,
-        watchedSeconds: _currentPosition.inSeconds.toDouble(),
-        lastWatchedSecond: _currentPosition.inSeconds.toDouble(),
-        totalDuration: _totalDuration.inSeconds.toDouble(),
-      );
-    }
-  }
-
-  /// Handles audio completion - marks complete and unlocks assessment
-  void _handleAudioComplete() {
-    // Use shared notifier for reactivity across all tabs
-    _progressNotifier.markModuleCompleted(widget.moduleId);
+  /// Handles audio completion — sends progress to backend
+  Future<void> _handleAudioComplete() async {
     setState(() {
       _assessmentUnlocked = true;
     });
 
     // Show completion message
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Audio training completed! Assessment unlocked.'),
-        backgroundColor: Colors.green,
-        duration: Duration(seconds: 3),
-      ),
-    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Audio training completed! Assessment unlocked.'),
+          backgroundColor: Colors.green,
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
+
+    // Send progress to backend
+    await _sendProgressToBackend();
+  }
+
+  /// Sends content_progress_percent = 100 to the backend.
+  Future<void> _sendProgressToBackend() async {
+    if (_progressSent) return;
+    _progressSent = true;
+
+    final modules = SubjectService().modules;
+    final match = modules.where((m) => m.id == widget.moduleId).firstOrNull;
+    final subjectId = match?.subjectId ?? ApiService().subjectId ?? '';
+
+    try {
+      await ApiService().updateModuleProgress(
+        moduleId: widget.moduleId,
+        subjectId: subjectId,
+        progress: 100,
+      );
+      print('MEDIA COMPLETE → sending progress (moduleId: ${widget.moduleId})');
+
+      await SubjectService().loadSubjects();
+      TrainingProgressNotifier().refresh();
+      print("PROGRESS SYNCED + UI REFRESHED");
+      print("TRAINING PAGE REFRESHED");
+
+    } catch (e) {
+      print("Progress update failed: $e");
+      
+      // allow retry
+      _progressSent = false;
+    }
   }
 
   /// Toggles play/pause
@@ -185,8 +211,13 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
         .seek(newPosition < Duration.zero ? Duration.zero : newPosition);
   }
 
-  /// Seeks to a specific position
+  /// Seeks to a specific position (with anti-skip restriction)
   void _seekTo(Duration position) {
+    // Block forward seeks past max listened position
+    if (position > _maxAllowedPosition) {
+      print('AUDIO SEEK BLOCKED: attempted ${position.inSeconds}s, max allowed ${_maxAllowedPosition.inSeconds}s');
+      return;
+    }
     _audioPlayer.seek(position);
   }
 
@@ -205,7 +236,8 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
         builder: (context) => AssessmentScreen(
           moduleId: widget.moduleId,
           moduleTitle: widget.moduleTitle ?? 'Training Assessment',
-          dayNumber: widget.dayNumber ?? 0,
+          moduleNumber: widget.moduleNumber ?? 0,
+          scheduledDay: widget.scheduledDay,
         ),
       ),
     );
@@ -216,7 +248,6 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
     _positionSubscription?.cancel();
     _durationSubscription?.cancel();
     _playerStateSubscription?.cancel();
-    _saveProgress();
     _audioPlayer.dispose();
     super.dispose();
   }
@@ -339,7 +370,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Day ${widget.dayNumber ?? '-'}',
+                    'Module ${widget.moduleNumber ?? '-'} • Day ${widget.scheduledDay ?? 1}',
                     style: TextStyle(
                       fontSize: 14,
                       color: Colors.purple.shade700,
@@ -376,13 +407,16 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                   overlayColor: Colors.purple.withOpacity(0.2),
                 ),
                 child: Slider(
-                  value: _currentPosition.inSeconds.toDouble(),
+                  value: _currentPosition.inSeconds
+                      .toDouble()
+                      .clamp(0, _totalDuration.inSeconds.toDouble().clamp(1, double.infinity)),
                   min: 0,
                   max: _totalDuration.inSeconds
                       .toDouble()
                       .clamp(1, double.infinity),
                   onChanged: (value) {
-                    _seekTo(Duration(seconds: value.toInt()));
+                    final target = Duration(seconds: value.toInt());
+                    _seekTo(target);
                   },
                 ),
               ),
@@ -519,34 +553,31 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              // DEV: Quick completion button for testing
+              // Mark as Completed button — sends to backend directly
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
                   onPressed: () {
                     _handleAudioComplete();
-                    // Notify global progress notifier to sync across all tabs
-                    TrainingProgressNotifier()
-                        .markModuleCompleted(widget.moduleId);
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('DEV: Module marked as completed!'),
-                        backgroundColor: Colors.orange,
+                        content: Text('Module marked as completed!'),
+                        backgroundColor: Colors.green,
                         duration: Duration(seconds: 2),
                       ),
                     );
                   },
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.orange,
-                    side: const BorderSide(color: Colors.orange),
+                    foregroundColor: Colors.purple,
+                    side: const BorderSide(color: Colors.purple),
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),
-                  icon: const Icon(Icons.developer_mode),
+                  icon: const Icon(Icons.check_circle_outline),
                   label: const Text(
-                    'Mark as Completed (DEV)',
+                    'Mark as Completed',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,

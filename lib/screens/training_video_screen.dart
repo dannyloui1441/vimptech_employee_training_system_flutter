@@ -4,14 +4,21 @@ import 'package:flutter/material.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart'
     as YTFlutter;
 import 'package:youtube_player_iframe/youtube_player_iframe.dart' as YTIframe;
-import '../services/assessment_unlock_service.dart';
+import '../services/api_service.dart';
+import '../services/subject_service.dart';
 import '../services/training_progress_notifier.dart';
 import 'assessment_screen.dart';
 
+/// Training Video Screen
+///
+/// Plays a YouTube video for training content.
+/// On completion, sends progress=100 to the backend and refreshes SubjectService.
+/// ALL progress/unlock logic is backend-driven.
 class TrainingVideoScreen extends StatefulWidget {
   final String moduleId;
   final String videoUrl;
-  final int? dayNumber;
+  final int? moduleNumber;
+  final int? scheduledDay;
   final String? moduleTitle;
 
   /// When true the YouTube video widget is hidden and an audio-style
@@ -24,7 +31,8 @@ class TrainingVideoScreen extends StatefulWidget {
     required this.moduleId,
     this.videoUrl =
         'https://www.youtube.com/watch?v=bKueYVtV0eA&list=PL4cUxeGkcC9jLYyp2Aoh6hcWuxFDX6PBJ&index=3',
-    this.dayNumber,
+    this.moduleNumber,
+    this.scheduledDay,
     this.moduleTitle,
     this.isAudioMode = false,
   }) : super(key: key);
@@ -40,11 +48,6 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
   // Web player controller
   YTIframe.YoutubePlayerController? _webController;
 
-  // Progress tracking through shared notifier (reactive)
-  final _progressNotifier = TrainingProgressNotifier();
-  final _assessmentService = AssessmentUnlockService();
-  bool _assessmentUnlocked = false;
-
   // Progress tracking variables
   double _currentPosition = 0.0;
   double _maxWatchedPosition = 0.0;
@@ -55,46 +58,32 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
   // Whether full video controls are unlocked (training content 100% watched)
   bool _isVideoUnlocked = false;
 
+  // Guard: prevent sending progress to backend more than once
+  bool _progressSent = false;
+
+  // Assessment unlock: derived from backend contentProgressPercent
+  bool _assessmentUnlocked = false;
+
   // Timer for periodic progress updates
   Timer? _progressTimer;
+
+  // Track whether unlock snackbar has been shown this session
+  bool _unlockSnackbarShown = false;
 
   @override
   void initState() {
     super.initState();
-    _assessmentUnlocked =
-        _assessmentService.isAssessmentUnlocked(widget.moduleId);
-    // Restore unlock state from persisted progress
-    _isVideoUnlocked = _progressNotifier.isProgress100(widget.moduleId);
-    _initializePlayer();
-    _loadSavedProgress();
-    _startProgressTracking();
-
-    // Track this module as last viewed
-    TrainingProgressNotifier().setLastViewedModule(widget.moduleId);
-  }
-
-  /// Loads any previously saved progress
-  void _loadSavedProgress() {
-    final savedProgress = _progressNotifier.getProgress(widget.moduleId);
-    if (savedProgress != null) {
-      setState(() {
-        _maxWatchedPosition = savedProgress.watchedSeconds;
-        _assessmentUnlocked =
-            _assessmentService.isAssessmentUnlocked(widget.moduleId) ||
-                savedProgress.isCompleted;
-        // Restore unlock state — already completed modules get full controls
-        _isVideoUnlocked = savedProgress.isCompleted ||
-            _progressNotifier.isProgress100(widget.moduleId);
-      });
-      // Resume from last watched position after player initializes
-      if (savedProgress.lastWatchedSecond > 0) {
-        Future.delayed(const Duration(seconds: 2), () {
-          if (mounted) {
-            _seekTo(savedProgress.lastWatchedSecond);
-          }
-        });
-      }
+    // Check if already completed from backend data
+    final module = SubjectService()
+        .modules
+        .where((m) => m.id == widget.moduleId)
+        .firstOrNull;
+    if (module != null) {
+      _assessmentUnlocked = module.contentProgressPercent >= 100;
+      _isVideoUnlocked = module.contentProgressPercent >= 100;
     }
+    _initializePlayer();
+    _startProgressTracking();
   }
 
   /// Extracts video ID from YouTube URL
@@ -120,7 +109,7 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
         videoId: videoId,
         autoPlay: false,
         params: const YTIframe.YoutubePlayerParams(
-          showControls: false, // We'll use custom controls
+          showControls: false,
           showFullscreenButton: true,
           mute: false,
           enableCaption: true,
@@ -149,7 +138,7 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
           autoPlay: false,
           mute: false,
           enableCaption: true,
-          controlsVisibleAtStart: false, // We'll use custom controls
+          controlsVisibleAtStart: false,
           hideControls: true,
         ),
       );
@@ -177,7 +166,7 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
       // Update max watched position
       if (_currentPosition > _maxWatchedPosition) {
         _maxWatchedPosition = _currentPosition;
-        _saveProgress();
+        _checkLocalCompletion();
       }
 
       // Check if video ended
@@ -206,7 +195,7 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
         // Update max watched position
         if (_currentPosition > _maxWatchedPosition) {
           _maxWatchedPosition = _currentPosition;
-          _saveProgress();
+          _checkLocalCompletion();
         }
       });
     } catch (e) {
@@ -221,49 +210,84 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
         if (kIsWeb) {
           _updateCurrentPosition();
         }
-        _saveProgress();
+        _checkLocalCompletion();
       }
     });
   }
 
-  /// Saves current progress to service (through notifier for reactivity)
-  void _saveProgress() {
+  /// Checks if local playback has reached ~95% and unlocks controls
+  void _checkLocalCompletion() {
     if (_totalDuration > 0) {
-      _progressNotifier.updateProgress(
-        moduleId: widget.moduleId,
-        watchedSeconds: _maxWatchedPosition,
-        lastWatchedSecond: _currentPosition,
-        totalDuration: _totalDuration,
-      );
-
-      // Detect first-time 100% completion mid-playback
-      final nowComplete = _progressNotifier.isProgress100(widget.moduleId);
-      if (nowComplete && !_isVideoUnlocked) {
+      final percentage =
+          (_maxWatchedPosition / _totalDuration * 100).clamp(0.0, 100.0);
+      if (percentage >= 95 && !_isVideoUnlocked) {
         setState(() => _isVideoUnlocked = true);
         _showUnlockSnackbar();
       }
     }
   }
 
-  /// Handles video end event - marks complete and unlocks assessment
+  /// Handles video end event — sends progress to backend
   void _handleVideoEnd() {
-    // Use shared notifier for reactivity across all tabs
-    _progressNotifier.markModuleCompleted(widget.moduleId);
     setState(() {
       _assessmentUnlocked = true;
       _isVideoUnlocked = true;
     });
-    // Show one-time unlock snackbar
     _showUnlockSnackbar();
+    _sendProgressToBackend();
+  }
+
+  /// Sends content_progress_percent = 100 to the backend.
+  /// Guarded — will only fire once per screen lifecycle.
+  Future<void> _sendProgressToBackend() async {
+    print('PROGRESS TRIGGERED for module: ${widget.moduleId}');
+
+    if (_progressSent) {
+      print('PROGRESS TRIGGERED: SKIPPED (already sent this session)');
+      return;
+    }
+    _progressSent = true;
+
+    final subjectId = _resolveSubjectId();
+    print('SUBJECT ID resolved: $subjectId');
+    print('CONTENT COMPLETED → sending progress to backend '
+        '(moduleId=${widget.moduleId}, subjectId=$subjectId)');
+
+    try {
+      await ApiService().updateModuleProgress(
+        moduleId: widget.moduleId,
+        subjectId: subjectId,
+        progress: 100,
+      );
+      print('MEDIA COMPLETE → sending progress (moduleId: ${widget.moduleId})');
+
+      await SubjectService().loadSubjects();
+      TrainingProgressNotifier().refresh();
+      print("PROGRESS SYNCED + UI REFRESHED");
+      print("TRAINING PAGE REFRESHED");
+
+    } catch (e) {
+      print("Progress update failed: $e");
+      
+      // allow retry
+      _progressSent = false;
+    }
+  }
+
+  /// Resolves the subjectId for the current module.
+  String _resolveSubjectId() {
+    final modules = SubjectService().modules;
+    final match = modules
+        .where((m) => m.id == widget.moduleId)
+        .firstOrNull;
+    return match?.subjectId ?? ApiService().subjectId ?? '';
   }
 
   /// Shows the one-time "controls unlocked" snackbar.
-  /// Guards against re-showing using the notifier's per-module flag.
   void _showUnlockSnackbar() {
-    if (!mounted) return;
-    if (_progressNotifier.hasShownUnlockMessage(widget.moduleId)) return;
+    if (!mounted || _unlockSnackbarShown) return;
+    _unlockSnackbarShown = true;
 
-    _progressNotifier.markUnlockMessageShown(widget.moduleId);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: const Row(
@@ -289,7 +313,6 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
   @override
   void dispose() {
     _progressTimer?.cancel();
-    _saveProgress(); // Save final progress
     _mobileController?.dispose();
     _webController?.close();
     super.dispose();
@@ -302,7 +325,8 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
         builder: (context) => AssessmentScreen(
           moduleId: widget.moduleId,
           moduleTitle: widget.moduleTitle ?? 'Training Assessment',
-          dayNumber: widget.dayNumber ?? 0,
+          moduleNumber: widget.moduleNumber ?? 0,
+          scheduledDay: widget.scheduledDay,
         ),
       ),
     );
@@ -354,6 +378,12 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
     return '${minutes.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
   }
 
+  /// Gets local progress percentage for display during playback
+  double get _localProgressPercent {
+    if (_totalDuration <= 0) return 0.0;
+    return (_maxWatchedPosition / _totalDuration * 100).clamp(0.0, 100.0);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -395,10 +425,10 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
                     ),
                     textAlign: TextAlign.center,
                   ),
-                  if (widget.dayNumber != null) ...[
+                  if (widget.moduleNumber != null) ...[
                     const SizedBox(height: 4),
                     Text(
-                      'Day ${widget.dayNumber}',
+                      'Module ${widget.moduleNumber} • Day ${widget.scheduledDay ?? 1}',
                       style: TextStyle(
                         fontSize: 13,
                         color: Colors.purple.shade700,
@@ -510,25 +540,21 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        // Progress display — wrapped in ListenableBuilder so it
-                        // updates live as updateProgress() / markModuleCompleted() fires
-                        ListenableBuilder(
-                          listenable: TrainingProgressNotifier(),
-                          builder: (context, _) => Row(
-                            children: [
-                              const Icon(Icons.check_circle_outline,
-                                  color: Colors.green, size: 18),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Progress: ${TrainingProgressNotifier().getProgressPercentage(widget.moduleId).toStringAsFixed(1)}%',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.green,
-                                ),
+                        // Progress display — local playback progress
+                        Row(
+                          children: [
+                            const Icon(Icons.check_circle_outline,
+                                color: Colors.green, size: 18),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Progress: ${_localProgressPercent.toStringAsFixed(1)}%',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.green,
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -550,33 +576,22 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  // DEV: Quick completion button for testing
+                  // Mark as Completed button — sends to backend directly
                   OutlinedButton.icon(
                     onPressed: () {
-                      // 1) Stop the timer so no future tick can overwrite state
+                      // Stop the timer
                       _progressTimer?.cancel();
                       _progressTimer = null;
 
-                      // 2) Force local state to 100% so any in-flight save is correct
+                      // Force local state to completed
                       setState(() {
                         _maxWatchedPosition =
                             _totalDuration > 0 ? _totalDuration : 100.0;
                         _currentPosition = _maxWatchedPosition;
                       });
 
-                      // 3) Write 100% + isCompleted=true directly (bypasses guard
-                      //    because we pass isCompleted=true, which markModuleCompleted
-                      //    also does — but we need the real duration stored first)
+                      // Seek video to end
                       final dur = _totalDuration > 0 ? _totalDuration : 100.0;
-                      _progressNotifier.updateProgress(
-                        moduleId: widget.moduleId,
-                        watchedSeconds: dur,
-                        lastWatchedSecond: dur,
-                        totalDuration: dur,
-                        isCompleted: true,
-                      );
-
-                      // 4) Seek video to end position
                       if (kIsWeb) {
                         _webController?.seekTo(seconds: dur);
                       } else {
@@ -584,24 +599,24 @@ class _TrainingVideoScreenState extends State<TrainingVideoScreen> {
                             ?.seekTo(Duration(seconds: dur.toInt()));
                       }
 
-                      // 5) Mark complete + show unlock snackbar (single call)
+                      // Send to backend + show snackbar
                       _handleVideoEnd();
 
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('DEV: Module marked as completed!'),
-                          backgroundColor: Colors.orange,
+                          content: Text('Module marked as completed!'),
+                          backgroundColor: Colors.green,
                           duration: Duration(seconds: 2),
                         ),
                       );
                     },
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(48),
-                      foregroundColor: Colors.orange,
-                      side: const BorderSide(color: Colors.orange),
+                      foregroundColor: Colors.blue,
+                      side: const BorderSide(color: Colors.blue),
                     ),
-                    icon: const Icon(Icons.developer_mode),
-                    label: const Text('Mark as Completed (DEV)'),
+                    icon: const Icon(Icons.check_circle_outline),
+                    label: const Text('Mark as Completed'),
                   ),
                 ],
               ),
